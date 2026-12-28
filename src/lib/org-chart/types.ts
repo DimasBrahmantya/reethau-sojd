@@ -1,14 +1,22 @@
 export interface OrgChartDepartmentItem {
   id: string;
+  code?: string | null;
   name: string;
 }
 
 export interface OrgChartPositionItem {
   positionId: string;
+  positionCode?: string | null;
   positionName: string;
   departmentId: string;
+  departmentCode?: string | null;
   departmentName: string | null;
   parentPositionId: string | null;
+  functionalParentId?: string | null;
+  functionalParentName?: string | null;
+  grade?: string | null;
+  workLocation?: string | null;
+  nodeType?: "structural" | "assistant";
   level: number | null;
   sortOrder: number;
   holderNames: string[];
@@ -46,6 +54,7 @@ export interface OrgChartGraphEdge {
   id: string;
   source: string;
   target: string;
+  kind?: "structural" | "functional";
 }
 
 export interface OrgChartStats {

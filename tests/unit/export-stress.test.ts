@@ -71,7 +71,17 @@ function makeJd(
     job_purpose: longPurpose,
     responsibilities,
     authorities,
+    job_dimensions: longContent
+      ? ["Mengelola anggaran operasional & 3 unit pembangkit energi bersih"]
+      : null,
     qualifications,
+    competencies: longContent
+      ? {
+          core: ["Integritas", "Keselamatan Kerja (K3L)"],
+          managerial: ["Kepemimpinan Strategis"],
+          technical: ["Manajemen Operasi Pembangkit"],
+        }
+      : null,
     work_relationships: {
       internal: longContent
         ? ["Direksi", "Divisi Keuangan & Akuntansi", "Divisi HRGA", "Divisi Engineering"]
@@ -82,14 +92,16 @@ function makeJd(
     },
     performance_indicators: longContent
       ? [
-          "Availability pembangkit >= 96%",
-          "Zero Lost Time Injury (LTI = 0)",
-          "Deviasi anggaran operasional <= 3%",
-          "Ketepatan pelaporan regulasi 100%",
+          { indicator: "Availability pembangkit", metric: "Bulanan (%)" },
+          { indicator: "Zero Lost Time Injury (LTI)", metric: "Tahunan" },
+          { indicator: "Deviasi anggaran operasional", metric: "Kuartalan" },
+          { indicator: "Ketepatan pelaporan regulasi", metric: "Bulanan" },
         ]
-      : ["Pencapaian target kerja 100%"],
+      : [{ indicator: "Pencapaian rencana kerja unit", metric: null }],
     document_code: code,
     effective_date: "2026-01-15",
+    next_review_date: "2027-01-15",
+    change_summary: "Penyesuaian uraian jabatan tahunan",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-10T00:00:00Z",
     created_by: null,
@@ -132,16 +144,37 @@ function createSmallSnapshot(): ExportSnapshot {
   const positions: ExportPositionDetail[] = [
     {
       positionId: "p-1",
+      positionCode: "DIR-001",
       positionName: "Direktur Utama",
       departmentId: "d-dir",
+      departmentCode: "DIR",
       departmentName: "Direksi",
       parentPositionId: null,
       parentPositionName: null,
+      functionalParentId: null,
+      functionalParentName: null,
+      grade: "Grade 1",
+      workLocation: "Head Office",
+      nodeType: "structural",
       level: 1,
+      computedDepth: 1,
       sortOrder: 0,
       holderNames: [],
       isVacant: true,
+      directReports: [],
+      directReportCount: 0,
+      totalSubordinateCount: 0,
       activeJd: jd,
+      revisionHistory: [
+        {
+          versionNumber: 2,
+          status: "active",
+          effectiveDate: "2026-01-15",
+          updatedAt: "2026-01-10T00:00:00Z",
+          updatedByName: "Admin Uji",
+          changeSummary: "Penyesuaian uraian jabatan tahunan",
+        },
+      ],
     },
   ];
 
@@ -153,6 +186,24 @@ function createSmallSnapshot(): ExportSnapshot {
     orgPositions,
     positions,
     selectedJds: positions,
+    headcountSummary: {
+      totalDepartments: 1,
+      totalPositions: 1,
+      filledPositions: 0,
+      vacantPositions: 1,
+      totalHolders: 0,
+      byDepartment: [
+        {
+          departmentId: "d-dir",
+          departmentCode: "DIR",
+          departmentName: "Direksi",
+          totalPositions: 1,
+          filledPositions: 0,
+          vacantPositions: 1,
+          totalHolders: 0,
+        },
+      ],
+    },
   };
 }
 
@@ -197,16 +248,39 @@ function createLargeSnapshot(): ExportSnapshot {
 
     positions.push({
       positionId: id,
+      positionCode: null,
       positionName: name,
       departmentId: deptId,
+      departmentCode: null,
       departmentName: deptName,
       parentPositionId: parentId,
       parentPositionName: parentName,
+      functionalParentId: null,
+      functionalParentName: null,
+      grade: null,
+      workLocation: null,
+      nodeType: "structural",
       level,
+      computedDepth: level,
       sortOrder,
       holderNames: holders,
       isVacant: holders.length === 0,
+      directReports: [],
+      directReportCount: 0,
+      totalSubordinateCount: 0,
       activeJd: jd,
+      revisionHistory: jd
+        ? [
+            {
+              versionNumber: jd.version_number,
+              status: "active",
+              effectiveDate: jd.effective_date,
+              updatedAt: jd.updated_at,
+              updatedByName: "Admin Uji",
+              changeSummary: jd.change_summary,
+            },
+          ]
+        : [],
     });
 
     orgPositions.push({
@@ -269,6 +343,9 @@ function createLargeSnapshot(): ExportSnapshot {
     }
   });
 
+  const filledPositions = positions.filter((p) => !p.isVacant).length;
+  const totalHolders = positions.reduce((acc, p) => acc + p.holderNames.length, 0);
+
   return {
     exportedAt: new Date("2026-12-28T03:00:00Z"),
     exportedByName: "Admin Uji",
@@ -277,6 +354,26 @@ function createLargeSnapshot(): ExportSnapshot {
     orgPositions,
     positions,
     selectedJds: positions.filter((p) => p.activeJd !== null),
+    headcountSummary: {
+      totalDepartments: departments.length,
+      totalPositions: positions.length,
+      filledPositions,
+      vacantPositions: positions.length - filledPositions,
+      totalHolders,
+      byDepartment: departments.map((d) => {
+        const inDept = positions.filter((p) => p.departmentId === d.id);
+        const filled = inDept.filter((p) => !p.isVacant).length;
+        return {
+          departmentId: d.id,
+          departmentCode: d.code ?? null,
+          departmentName: d.name,
+          totalPositions: inDept.length,
+          filledPositions: filled,
+          vacantPositions: inDept.length - filled,
+          totalHolders: inDept.reduce((acc, p) => acc + p.holderNames.length, 0),
+        };
+      }),
+    },
   };
 }
 

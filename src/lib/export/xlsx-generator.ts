@@ -1,8 +1,13 @@
 import "server-only";
 
 import ExcelJS from "exceljs";
+import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+} from "@/types/database";
 import { renderOrgChartImages } from "./org-chart-renderer";
 import {
+  computeDefaultNextReviewDate,
   EXPORT_COLORS,
   EXPORT_PAPER,
   formatExportDate,
@@ -244,8 +249,15 @@ function buildOrgChartSheet(
     sheet.getColumn(i).width = i === 1 ? 8 : 16;
   }
 
-  const filledCount = snapshot.orgPositions.filter((p) => !p.isVacant).length;
-  const vacantCount = snapshot.orgPositions.length - filledCount;
+  const { headcountSummary, branding } = snapshot;
+  const soVersionPrefix = [
+    branding.soVersion,
+    branding.soEffectiveDate
+      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const startRow = applyCompanyHeaderRows(
     sheet,
@@ -253,7 +265,12 @@ function buildOrgChartSheet(
     snapshot.branding,
     logoImageId,
     "STRUKTUR ORGANISASI PERUSAHAAN",
-    `${snapshot.departments.length} Divisi · ${snapshot.orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong)`,
+    [
+      soVersionPrefix,
+      `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong · ${headcountSummary.totalHolders} Pemegang)`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     exportedLabel,
     totalCols
   );
@@ -330,13 +347,19 @@ function buildPositionsListSheet(
   });
 
   const colDefs = [
-    { header: "No", width: 7 },
-    { header: "Jabatan", width: 28 },
-    { header: "Divisi", width: 22 },
-    { header: "Atasan Langsung", width: 26 },
-    { header: "Pemegang Jabatan", width: 28 },
-    { header: "Status JD Aktif", width: 16 },
-    { header: "Kode Dokumen JD", width: 18 },
+    { header: "No", width: 6 },
+    { header: "Kode Jabatan", width: 15 },
+    { header: "Jabatan", width: 26 },
+    { header: "Divisi", width: 20 },
+    { header: "Grade", width: 12 },
+    { header: "Lokasi Kerja", width: 15 },
+    { header: "Level", width: 8 },
+    { header: "Atasan Langsung", width: 24 },
+    { header: "Atasan Koordinasi", width: 20 },
+    { header: "Bawahan", width: 12 },
+    { header: "Pemegang Jabatan", width: 26 },
+    { header: "Status JD", width: 14 },
+    { header: "Kode Dok. JD", width: 18 },
   ];
 
   colDefs.forEach((def, idx) => {
@@ -394,9 +417,17 @@ function buildPositionsListSheet(
 
     const values = [
       idx + 1,
+      pos.positionCode || "-",
       pos.positionName,
       pos.departmentName,
+      pos.grade || "-",
+      pos.workLocation || "-",
+      pos.level ?? pos.computedDepth,
       pos.parentPositionName ?? "- (Root Bagan)",
+      pos.functionalParentName ?? "-",
+      pos.directReportCount > 0
+        ? `${pos.directReportCount} (${pos.totalSubordinateCount} total)`
+        : "0",
       holderText,
       jdStatus,
       jdCode,
@@ -411,22 +442,22 @@ function buildPositionsListSheet(
       cell.font = {
         name: "Calibri",
         size: 9.5,
-        bold: colIdx === 1,
+        bold: colIdx === 2,
         color: {
           argb:
-            colIdx === 4 && options.showHolders && pos.isVacant
+            colIdx === 10 && options.showHolders && pos.isVacant
               ? argb(EXPORT_COLORS.warningText)
               : argb(EXPORT_COLORS.body),
         },
       };
       cell.alignment = {
         vertical: "top",
-        horizontal: colIdx === 0 ? "center" : "left",
+        horizontal: colIdx === 0 || colIdx === 6 ? "center" : "left",
         wrapText: true,
       };
       cell.border = THIN_BORDER_STYLE;
 
-      if (colIdx === 4 && options.showHolders && pos.isVacant) {
+      if (colIdx === 10 && options.showHolders && pos.isVacant) {
         cell.fill = {
           type: "pattern",
           pattern: "solid",
@@ -539,8 +570,16 @@ function buildJobDescriptionsSheet(
     const holderDisplay = !options.showHolders
       ? "—"
       : pos.holderNames.length > 0
-        ? pos.holderNames.join(", ")
+        ? `${pos.holderNames.join(", ")} (${pos.holderNames.length} orang)`
         : "Kosong";
+
+    const directReportsDisplay =
+      pos.directReportCount > 0
+        ? `${pos.directReports.join(", ")} (${pos.directReportCount} langsung / ${pos.totalSubordinateCount} total)`
+        : "Tidak ada";
+
+    const nextReviewStr =
+      jd.next_review_date ?? computeDefaultNextReviewDate(jd.effective_date);
 
     // Identity rows (2 pairs per row)
     const idPairs: Array<[string, string, string, string]> = [
@@ -551,8 +590,27 @@ function buildJobDescriptionsSheet(
         "Tanggal Berlaku",
         formatExportDate(jd.effective_date),
       ],
-      ["Pemegang Jabatan", holderDisplay, "Versi Aktif", `v${jd.version_number} (Aktif)`],
+      [
+        "Pemegang Jabatan",
+        holderDisplay,
+        "Review Berikutnya",
+        formatExportDate(nextReviewStr),
+      ],
+      [
+        "Bawahan Langsung",
+        directReportsDisplay,
+        "Grade / Lokasi",
+        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+      ],
     ];
+    if (pos.functionalParentName) {
+      idPairs.push([
+        "Atasan Koordinasi",
+        pos.functionalParentName,
+        "Versi Aktif",
+        `v${jd.version_number} (Aktif)`,
+      ]);
+    }
 
     for (const [l1, v1, l2, v2] of idPairs) {
       sheet.mergeCells(`B${rowIdx}:C${rowIdx}`);
@@ -609,29 +667,68 @@ function buildJobDescriptionsSheet(
       formatNumbered(jd.work_relationships?.external ?? [], "Tidak ada."),
     ].join("\n");
 
+    let secNum = 1;
     const sections: Array<[string, string]> = [
-      ["1. Tujuan Jabatan", jd.job_purpose || "-"],
+      [`${secNum++}. Tujuan Jabatan`, jd.job_purpose || "-"],
       [
-        "2. Tugas & Tanggung Jawab Utama",
+        `${secNum++}. Tugas & Tanggung Jawab Utama`,
         formatNumbered(jd.responsibilities, "Belum ada tugas yang dicatat."),
       ],
       [
-        "3. Wewenang",
+        `${secNum++}. Wewenang`,
         formatNumbered(jd.authorities, "Belum ada wewenang yang dicatat."),
       ],
-      [
-        "4. Kualifikasi Jabatan",
-        formatNumbered(jd.qualifications, "Belum ada kualifikasi yang dicatat."),
-      ],
-      ["5. Hubungan Kerja", workRelText],
-      [
-        "6. Indikator Kinerja (KPI)",
-        formatNumbered(
-          jd.performance_indicators ?? [],
-          "Tidak ada indikator kinerja tercatat."
-        ),
-      ],
     ];
+
+    if (jd.job_dimensions && jd.job_dimensions.length > 0) {
+      sections.push([
+        `${secNum++}. Dimensi Jabatan`,
+        formatNumbered(jd.job_dimensions),
+      ]);
+    }
+
+    sections.push([
+      `${secNum++}. Kualifikasi Jabatan`,
+      formatNumbered(jd.qualifications, "Belum ada kualifikasi yang dicatat."),
+    ]);
+
+    const comp = normalizeCompetencies(jd.competencies);
+    if (comp) {
+      const lines: string[] = [];
+      if (comp.core.length > 0) lines.push(`Inti (Core): ${comp.core.join(", ")}`);
+      if (comp.managerial.length > 0) lines.push(`Manajerial: ${comp.managerial.join(", ")}`);
+      if (comp.technical.length > 0) lines.push(`Teknis: ${comp.technical.join(", ")}`);
+      sections.push([`${secNum++}. Klasifikasi Kompetensi`, lines.join("\n")]);
+    }
+
+    sections.push([`${secNum++}. Hubungan Kerja`, workRelText]);
+
+    const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
+    if (kpiItems.length > 0) {
+      sections.push([
+        `${secNum++}. Indikator Kinerja (KPI)`,
+        formatNumbered(
+          kpiItems.map((k) =>
+            k.metric ? `${k.indicator} (${k.metric})` : k.indicator
+          )
+        ),
+      ]);
+    }
+
+    if (snapshot.branding.standardHseClause) {
+      sections.push([
+        `${secNum++}. K3L / HSE & Kepatuhan`,
+        snapshot.branding.standardHseClause,
+      ]);
+    }
+
+    if (pos.revisionHistory.length > 0) {
+      const revLines = pos.revisionHistory.map(
+        (r) =>
+          `v${r.versionNumber} (${r.status === "active" ? "Aktif" : "Arsip"}) · Berlaku ${formatExportDate(r.effectiveDate)} · ${r.updatedByName || "-"} — ${r.changeSummary || (r.versionNumber === 1 ? "Penerbitan awal" : "Pembaruan dokumen")}`
+      );
+      sections.push(["Riwayat Revisi Dokumen", revLines.join("\n")]);
+    }
 
     for (const [secTitle, secBody] of sections) {
       sheet.mergeCells(`B${rowIdx}:${lastCol}${rowIdx}`);

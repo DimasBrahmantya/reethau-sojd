@@ -1,8 +1,16 @@
 import "server-only";
 
 import PDFDocument from "pdfkit";
-import { renderOrgChartImages } from "./org-chart-renderer";
 import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+} from "@/types/database";
+import {
+  renderMiniPositionChart,
+  renderOrgChartImages,
+} from "./org-chart-renderer";
+import {
+  computeDefaultNextReviewDate,
   EXPORT_COLORS,
   EXPORT_PAPER,
   formatExportDate,
@@ -249,8 +257,15 @@ function renderSoPages(
   );
 
   const charts = [chartBundle.overview, ...chartBundle.branchCharts];
-  const filledCount = snapshot.orgPositions.filter((p) => !p.isVacant).length;
-  const vacantCount = snapshot.orgPositions.length - filledCount;
+  const { headcountSummary, branding } = snapshot;
+  const soVersionPrefix = [
+    branding.soVersion,
+    branding.soEffectiveDate
+      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   charts.forEach((chart, idx) => {
     if (!isFirstSection || idx > 0) {
@@ -260,9 +275,10 @@ function renderSoPages(
       });
     }
 
+    const baseStats = `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong · ${headcountSummary.totalHolders} Pemegang)`;
     const subtitle =
       idx === 0
-        ? `${snapshot.departments.length} Divisi · ${snapshot.orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong)`
+        ? [soVersionPrefix, baseStats].filter(Boolean).join(" · ")
         : chart.title ?? "Detail Sub-Struktur";
 
     drawPageHeader(
@@ -278,10 +294,33 @@ function renderSoPages(
     const isLastChart = idx === charts.length - 1;
     const reserveForSignature =
       isLastChart && options.includeSignatures ? 108 : 8;
+    const legendBarHeight = idx === 0 ? 18 : 0;
 
     let currentY = metrics.contentTopY;
 
-    if (idx > 0 && chart.title) {
+    if (idx === 0) {
+      // Compact automatic headcount & legend strip
+      doc.save();
+      doc
+        .roundedRect(metrics.marginLeft, currentY, metrics.contentWidth, 14, 3)
+        .fillAndStroke(EXPORT_COLORS.surfaceMuted, EXPORT_COLORS.borderLight);
+      const deptRecap = headcountSummary.byDepartment
+        .slice(0, 5)
+        .map((d) => `${d.departmentCode || d.departmentName}: ${d.totalPositions}`)
+        .join(" | ");
+      const legendText = `Legenda: [Garis Penuh] Struktural  [Garis Putus] Koordinasi  [Kuning] Kosong  |  Rekap Divisi: ${deptRecap}${headcountSummary.byDepartment.length > 5 ? " ..." : ""}`;
+      doc
+        .font("Helvetica")
+        .fontSize(7)
+        .fillColor(EXPORT_COLORS.body)
+        .text(legendText, metrics.marginLeft + 6, currentY + 3.5, {
+          width: metrics.contentWidth - 12,
+          ellipsis: true,
+          lineBreak: false,
+        });
+      doc.restore();
+      currentY += legendBarHeight;
+    } else if (chart.title) {
       doc
         .font("Helvetica-Bold")
         .fontSize(9.5)
@@ -382,24 +421,64 @@ function renderJdPages(
 
     let y = startNewJdPage(true);
 
-    // Position Identity Card
+    // Position Identity Card (auto-populated from master data & hierarchy)
     const holderDisplay = !options.showHolders
       ? "—"
       : pos.holderNames.length > 0
-        ? pos.holderNames.join(", ")
+        ? `${pos.holderNames.join(", ")} (${pos.holderNames.length} orang)`
         : "Kosong (Belum Terisi)";
 
+    const directReportsDisplay =
+      pos.directReportCount > 0
+        ? `${pos.directReports.slice(0, 4).join(", ")}${pos.directReportCount > 4 ? ` (+${pos.directReportCount - 4} lainnya)` : ""} [${pos.directReportCount} langsung / ${pos.totalSubordinateCount} total]`
+        : "Tidak ada (Kontributor Individual)";
+
+    const nextReviewStr =
+      jd.next_review_date ?? computeDefaultNextReviewDate(jd.effective_date);
+
     const idRows: Array<[string, string, string, string]> = [
-      ["Nama Jabatan", pos.positionName, "Kode Dokumen", jd.document_code || "-"],
-      ["Divisi", pos.departmentName, "Versi Aktif", `v${jd.version_number} (Aktif)`],
+      [
+        "Nama Jabatan",
+        pos.positionCode
+          ? `${pos.positionName} (${pos.positionCode})`
+          : pos.positionName,
+        "Kode Dokumen",
+        jd.document_code || "-",
+      ],
+      [
+        "Divisi",
+        pos.departmentName,
+        "Versi Aktif",
+        `v${jd.version_number} (Aktif)`,
+      ],
       [
         "Atasan Langsung",
         pos.parentPositionName ?? "- (Root Bagan)",
         "Tanggal Berlaku",
         formatExportDate(jd.effective_date),
       ],
-      ["Pemegang Jabatan", holderDisplay, "Status", "Berlaku / Resmi"],
+      [
+        "Pemegang Jabatan",
+        holderDisplay,
+        "Review Berikutnya",
+        formatExportDate(nextReviewStr),
+      ],
+      [
+        "Bawahan Langsung",
+        directReportsDisplay,
+        "Grade / Lokasi",
+        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+      ],
     ];
+
+    if (pos.functionalParentName) {
+      idRows.push([
+        "Atasan Koordinasi",
+        pos.functionalParentName,
+        "Level Hierarki",
+        `Level ${pos.level ?? pos.computedDepth}`,
+      ]);
+    }
 
     const col1W = 92;
     const col2W = 186;
@@ -552,24 +631,75 @@ function renderJdPages(
       y += 7;
     };
 
+    // Auto-generated 3-Level Mini Org Chart (Structural Context)
+    const miniChart = renderMiniPositionChart(
+      pos.positionId,
+      snapshot.orgPositions,
+      snapshot.departments,
+      {
+        showHolders: options.showHolders,
+        branding: snapshot.branding,
+      }
+    );
+    if (miniChart) {
+      const innerW = metrics.contentWidth - 12;
+      const naturalH =
+        miniChart.width > 0
+          ? Math.round((miniChart.height / miniChart.width) * innerW)
+          : 120;
+      const boxH = Math.min(Math.max(naturalH + 12, 96), 190);
+      ensureSpace(boxH + 28);
+      drawSectionHeading("POSISI DALAM STRUKTUR ORGANISASI", boxH);
+      doc
+        .save()
+        .roundedRect(metrics.marginLeft, y, metrics.contentWidth, boxH, 4)
+        .fillAndStroke("#FFFFFF", EXPORT_COLORS.borderLight)
+        .restore();
+      doc.image(miniChart.pngBuffer, metrics.marginLeft + 6, y + 6, {
+        fit: [innerW, boxH - 12],
+        align: "center",
+        valign: "center",
+      });
+      y += boxH + 12;
+    }
+
+    let secNum = 1;
+
     // 1. Tujuan Jabatan
-    drawSectionHeading("1. TUJUAN JABATAN", 32);
+    drawSectionHeading(`${secNum++}. TUJUAN JABATAN`, 32);
     drawParagraph(jd.job_purpose || "-");
 
     // 2. Tugas & Tanggung Jawab Utama
-    drawSectionHeading("2. TUGAS & TANGGUNG JAWAB UTAMA", 32);
+    drawSectionHeading(`${secNum++}. TUGAS & TANGGUNG JAWAB UTAMA`, 32);
     drawBulletList(jd.responsibilities, "Belum ada tugas yang dicatat.");
 
     // 3. Wewenang
-    drawSectionHeading("3. WEWENANG", 28);
+    drawSectionHeading(`${secNum++}. WEWENANG`, 28);
     drawBulletList(jd.authorities, "Belum ada wewenang yang dicatat.");
 
+    // Optional: Dimensi Jabatan
+    if (jd.job_dimensions && jd.job_dimensions.length > 0) {
+      drawSectionHeading(`${secNum++}. DIMENSI JABATAN`, 28);
+      drawBulletList(jd.job_dimensions);
+    }
+
     // 4. Kualifikasi Jabatan
-    drawSectionHeading("4. KUALIFIKASI JABATAN", 28);
+    drawSectionHeading(`${secNum++}. KUALIFIKASI JABATAN`, 28);
     drawBulletList(jd.qualifications, "Belum ada kualifikasi yang dicatat.");
 
+    // Optional: Klasifikasi Kompetensi
+    const comp = normalizeCompetencies(jd.competencies);
+    if (comp) {
+      drawSectionHeading(`${secNum++}. KLASIFIKASI KOMPETENSI`, 36);
+      const compLines: string[] = [];
+      if (comp.core.length > 0) compLines.push(`Kompetensi Inti (Core): ${comp.core.join(", ")}`);
+      if (comp.managerial.length > 0) compLines.push(`Kompetensi Manajerial: ${comp.managerial.join(", ")}`);
+      if (comp.technical.length > 0) compLines.push(`Kompetensi Teknis: ${comp.technical.join(", ")}`);
+      drawBulletList(compLines);
+    }
+
     // 5. Hubungan Kerja
-    drawSectionHeading("5. HUBUNGAN KERJA (INTERNAL & EKSTERNAL)", 40);
+    drawSectionHeading(`${secNum++}. HUBUNGAN KERJA (INTERNAL & EKSTERNAL)`, 40);
     doc
       .font("Helvetica-Bold")
       .fontSize(8.5)
@@ -587,12 +717,80 @@ function renderJdPages(
     y += 13;
     drawBulletList(jd.work_relationships?.external ?? [], "Tidak ada.");
 
-    // 6. Indikator Kinerja (KPI)
-    drawSectionHeading("6. INDIKATOR KINERJA UTAMA (KPI)", 28);
-    drawBulletList(
-      jd.performance_indicators ?? [],
-      "Tidak ada indikator kinerja tercatat."
-    );
+    // Conditional: Indikator Kinerja (KPI) — hidden automatically when empty
+    const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
+    if (kpiItems.length > 0) {
+      drawSectionHeading(`${secNum++}. INDIKATOR KINERJA UTAMA (KPI)`, 28);
+      drawBulletList(
+        kpiItems.map((k) => (k.metric ? `${k.indicator} (${k.metric})` : k.indicator))
+      );
+    }
+
+    // Conditional: Standard Company HSE / Compliance Block
+    if (snapshot.branding.standardHseClause) {
+      drawSectionHeading(
+        `${secNum++}. TANGGUNG JAWAB K3L / HSE & KEPATUHAN`,
+        32
+      );
+      drawParagraph(snapshot.branding.standardHseClause);
+    }
+
+    // Auto-generated Revision History Table (ISO Document Control)
+    if (pos.revisionHistory.length > 0) {
+      const revRows = pos.revisionHistory;
+      const revTableH = 20 + revRows.length * 18;
+      ensureSpace(Math.min(revTableH + 28, 140));
+      drawSectionHeading("RIWAYAT REVISI DOKUMEN", 36);
+
+      const rCols = [42, 58, 76, 108, metrics.contentWidth - 284];
+      const headers = ["Versi", "Status", "Tgl. Berlaku", "Penyusun", "Catatan Revisi"];
+
+      doc.save();
+      let cx = metrics.marginLeft;
+      headers.forEach((hText, i) => {
+        doc
+          .rect(cx, y, rCols[i], 16)
+          .fillAndStroke(snapshot.branding.primarySoftColor, EXPORT_COLORS.border);
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(7.5)
+          .fillColor(snapshot.branding.primaryDarkColor)
+          .text(hText, cx + 4, y + 4, { width: rCols[i] - 8, lineBreak: false });
+        cx += rCols[i];
+      });
+      y += 16;
+
+      for (const rev of revRows) {
+        const note = rev.changeSummary || (rev.versionNumber === 1 ? "Penerbitan awal" : "Pembaruan dokumen");
+        doc.font("Helvetica").fontSize(7.5);
+        const noteH = doc.heightOfString(note, { width: rCols[4] - 8 });
+        const rh = Math.max(16, noteH + 6);
+        ensureSpace(rh + 4);
+
+        const cells = [
+          `v${rev.versionNumber}`,
+          rev.status === "active" ? "Aktif" : "Arsip",
+          formatExportDate(rev.effectiveDate),
+          rev.updatedByName || "-",
+          note,
+        ];
+        cx = metrics.marginLeft;
+        cells.forEach((val, i) => {
+          doc
+            .rect(cx, y, rCols[i], rh)
+            .fillAndStroke("#FFFFFF", EXPORT_COLORS.border);
+          doc
+            .font(i === 0 ? "Helvetica-Bold" : "Helvetica")
+            .fontSize(7.5)
+            .fillColor(EXPORT_COLORS.body)
+            .text(val, cx + 4, y + 3.5, { width: rCols[i] - 8 });
+          cx += rCols[i];
+        });
+        y += rh;
+      }
+      doc.restore();
+      y += 10;
+    }
 
     // 3-Column Signature Block (kept together)
     if (options.includeSignatures) {

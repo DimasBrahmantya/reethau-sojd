@@ -58,6 +58,7 @@ export async function createDepartmentAction(
     const { data, error } = await supabase
       .from("departments")
       .insert({
+        code: parsed.data.code,
         name: parsed.data.name,
         description: parsed.data.description,
         created_by: admin.id,
@@ -71,7 +72,7 @@ export async function createDepartmentAction(
         success: false,
         error:
           error?.code === "23505"
-            ? `Divisi "${parsed.data.name}" sudah terdaftar.`
+            ? `Nama atau kode divisi "${parsed.data.code ?? parsed.data.name}" sudah terdaftar.`
             : mapPostgresError(error, "Gagal menambahkan divisi baru."),
       };
     }
@@ -126,6 +127,7 @@ export async function updateDepartmentAction(
     const { data, error } = await supabase
       .from("departments")
       .update({
+        code: parsed.data.code,
         name: parsed.data.name,
         description: parsed.data.description,
         updated_by: admin.id,
@@ -139,7 +141,7 @@ export async function updateDepartmentAction(
         success: false,
         error:
           error?.code === "23505"
-            ? `Divisi "${parsed.data.name}" sudah terdaftar.`
+            ? `Nama atau kode divisi "${parsed.data.code ?? parsed.data.name}" sudah terdaftar.`
             : mapPostgresError(error, "Gagal memperbarui data divisi."),
       };
     }

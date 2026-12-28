@@ -98,9 +98,14 @@ export async function createPositionAction(
     const { data: created, error } = await supabase
       .from("positions")
       .insert({
+        code: parsed.data.code,
         name: parsed.data.name,
         department_id: parsed.data.departmentId,
         parent_position_id: parsed.data.parentPositionId,
+        functional_parent_id: parsed.data.functionalParentId,
+        grade: parsed.data.grade,
+        work_location: parsed.data.workLocation,
+        node_type: parsed.data.nodeType,
         level: parsed.data.level,
         sort_order: parsed.data.sortOrder,
         created_by: admin.id,
@@ -216,9 +221,14 @@ export async function updatePositionAction(
     const { data, error } = await supabase
       .from("positions")
       .update({
+        code: parsed.data.code,
         name: parsed.data.name,
         department_id: parsed.data.departmentId,
         parent_position_id: parsed.data.parentPositionId,
+        functional_parent_id: parsed.data.functionalParentId,
+        grade: parsed.data.grade,
+        work_location: parsed.data.workLocation,
+        node_type: parsed.data.nodeType,
         level: parsed.data.level,
         sort_order: parsed.data.sortOrder,
         updated_by: admin.id,

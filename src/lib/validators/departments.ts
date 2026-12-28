@@ -1,6 +1,16 @@
 import { z } from "zod";
 
 export const createDepartmentSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .max(20, "Kode divisi maksimal 20 karakter.")
+    .optional()
+    .nullable()
+    .transform((val) => (val && val.length > 0 ? val.toUpperCase() : null))
+    .refine((val) => val === null || /^[A-Z0-9_-]+$/.test(val), {
+      message: "Kode divisi hanya boleh huruf, angka, '-' atau '_'.",
+    }),
   name: z
     .string()
     .trim()

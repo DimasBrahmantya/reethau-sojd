@@ -193,7 +193,7 @@ function OrgChartCanvas({
   ]);
 
   const flowEdges: Edge[] = useMemo(() => {
-    return layoutResult.edges.map((edge) => ({
+    const structuralEdges: Edge[] = layoutResult.edges.map((edge) => ({
       id: edge.id,
       source: edge.source,
       target: edge.target,
@@ -210,7 +210,43 @@ function OrgChartCanvas({
         color: "#94A3B8",
       },
     }));
-  }, [layoutResult.edges]);
+
+    const nodeIds = new Set(layoutResult.nodes.map((n) => n.id));
+    const functionalEdges: Edge[] = [];
+    for (const pos of positions) {
+      if (
+        pos.functionalParentId &&
+        nodeIds.has(pos.positionId) &&
+        nodeIds.has(pos.functionalParentId)
+      ) {
+        functionalEdges.push({
+          id: `func-${pos.functionalParentId}->${pos.positionId}`,
+          source: pos.functionalParentId,
+          target: pos.positionId,
+          type: "default",
+          animated: false,
+          style: {
+            stroke: "#0284C7",
+            strokeWidth: 1.5,
+            strokeDasharray: "6 4",
+          },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            width: 12,
+            height: 12,
+            color: "#0284C7",
+          },
+        });
+      }
+    }
+
+    return [...structuralEdges, ...functionalEdges];
+  }, [layoutResult.edges, layoutResult.nodes, positions]);
+
+  const hasFunctionalEdges = useMemo(
+    () => positions.some((p) => Boolean(p.functionalParentId)),
+    [positions]
+  );
 
   // Overlay temporary drag positions on top of dagre layout (no setState in effect)
   const displayNodes = useMemo(
@@ -630,7 +666,7 @@ function OrgChartCanvas({
                 )}
               </div>
 
-              {/* Top-Right Pill — Legend (Terisi / Kosong) per docs/design.md §5.6 */}
+              {/* Top-Right Pill — Legend (Terisi / Kosong / Koordinasi) per docs/design.md §5.6 */}
               <div className="pointer-events-none absolute top-3.5 right-3.5 z-10">
                 <div className="inline-flex h-[34px] items-center gap-3.5 rounded-full border border-border bg-card/95 px-4 text-xs font-semibold backdrop-blur-xs">
                   <span className="inline-flex items-center gap-1.5 text-primary">
@@ -641,6 +677,12 @@ function OrgChartCanvas({
                     <span className="h-2 w-2 rounded-full bg-warning" />
                     Kosong ({treeResult.stats.vacant})
                   </span>
+                  {hasFunctionalEdges && (
+                    <span className="inline-flex items-center gap-1.5 text-sky-700">
+                      <span className="h-0.5 w-3.5 border-t-2 border-dashed border-sky-600" />
+                      Koordinasi
+                    </span>
+                  )}
                 </div>
               </div>
 

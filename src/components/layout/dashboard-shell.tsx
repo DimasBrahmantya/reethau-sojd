@@ -166,7 +166,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         {/* Navigation Groups */}
         <nav className="flex flex-1 flex-col overflow-y-auto px-4 py-4">
           <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-            {isAdmin ? "MENU UTAMA" : "MENU (HANYA LIHAT)"}
+            MENU UTAMA
           </p>
           <div className="flex flex-col gap-1.5">
             {mainNavItems.map(renderSidebarItem)}
@@ -184,45 +184,35 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           )}
         </nav>
 
-        {/* User Footer Card — 216x104 #003B21 per docs/design.md §3.1 */}
-        <div className="p-4">
-          <div className="rounded-[10px] border border-white/12 bg-brand-darker p-3">
+        {/* User Footer — Calm, compact corporate profile bar */}
+        <div className="border-t border-white/10 p-3">
+          <div className="flex items-center gap-1.5">
             <Link
               href="/profile"
-              className="flex items-center gap-2.5 rounded-md transition-opacity hover:opacity-90"
+              title="Buka profil akun"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-white/8"
             >
-              <div
-                className={cn(
-                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white",
-                  isAdmin ? "bg-primary" : "bg-slate-600"
-                )}
-              >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/14 text-xs font-semibold tracking-wide text-white ring-1 ring-white/15">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-white">
+                <p className="truncate text-[13px] font-medium leading-tight text-white">
                   {user.fullName}
                 </p>
-                <span
-                  className={cn(
-                    "mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase",
-                    isAdmin
-                      ? "bg-brand-soft text-brand-text"
-                      : "bg-slate-200 text-slate-700"
-                  )}
-                >
-                  {isAdmin ? "ADMIN" : "USER"}
-                </span>
+                <p className="mt-0.5 truncate text-[11px] font-normal text-white/60">
+                  {isAdmin ? "Administrator" : "Pengguna"}
+                </p>
               </div>
             </Link>
 
-            <form action={logoutAction} className="mt-3">
+            <form action={logoutAction} className="shrink-0">
               <button
                 type="submit"
-                className="flex h-[30px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-danger-border/30 bg-white/8 text-xs font-medium text-danger-border transition-colors hover:bg-white/14"
+                title="Keluar"
+                aria-label="Keluar"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                Keluar
+                <LogOut className="h-4 w-4" />
               </button>
             </form>
           </div>
@@ -266,7 +256,8 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           <form action={logoutAction}>
             <button
               type="submit"
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-danger-border bg-danger-soft px-2.5 text-xs font-medium text-destructive transition-colors hover:bg-danger-circle/60"
+              title="Keluar"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-secondary hover:text-foreground"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Keluar</span>

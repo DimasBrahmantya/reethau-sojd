@@ -10,7 +10,9 @@ export interface PositionEmployeeItem
 
 export interface PositionWithMeta extends PositionRow {
   departmentName: string;
+  departmentCode: string | null;
   parentPositionName: string | null;
+  functionalParentName: string | null;
   employees: PositionEmployeeItem[];
   childCount: number;
   jdCount: number;
@@ -19,7 +21,7 @@ export interface PositionWithMeta extends PositionRow {
 }
 
 export interface PositionsPageData {
-  departments: Pick<DepartmentRow, "id" | "name">[];
+  departments: Pick<DepartmentRow, "id" | "code" | "name">[];
   positions: PositionWithMeta[];
 }
 
@@ -30,12 +32,12 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
     await Promise.all([
       supabase
         .from("departments")
-        .select("id, name")
+        .select("id, code, name")
         .order("name", { ascending: true }),
       supabase
         .from("positions")
         .select(
-          "id, department_id, parent_position_id, name, level, sort_order, created_at, updated_at, created_by, updated_by"
+          "id, department_id, parent_position_id, functional_parent_id, code, name, grade, work_location, node_type, level, sort_order, created_at, updated_at, created_by, updated_by"
         )
         .order("sort_order", { ascending: true })
         .order("name", { ascending: true }),
@@ -56,7 +58,7 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
   const rawEmployees = employeesRes.data ?? [];
   const rawJds = jdsRes.data ?? [];
 
-  const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+  const deptMap = new Map(departments.map((d) => [d.id, d]));
   const posNameMap = new Map(rawPositions.map((p) => [p.id, p.name]));
   const profileMap = new Map(
     (profilesRes.data ?? []).map((p) => [p.id, p.full_name])
@@ -95,9 +97,14 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
 
   const positions: PositionWithMeta[] = rawPositions.map((pos) => ({
     ...pos,
-    departmentName: deptMap.get(pos.department_id) ?? "-",
+    node_type: (pos.node_type === "assistant" ? "assistant" : "structural"),
+    departmentName: deptMap.get(pos.department_id)?.name ?? "-",
+    departmentCode: deptMap.get(pos.department_id)?.code ?? null,
     parentPositionName: pos.parent_position_id
       ? (posNameMap.get(pos.parent_position_id) ?? null)
+      : null,
+    functionalParentName: pos.functional_parent_id
+      ? (posNameMap.get(pos.functional_parent_id) ?? null)
       : null,
     employees: employeesByPos.get(pos.id) ?? [],
     childCount: childCountMap.get(pos.id) ?? 0,

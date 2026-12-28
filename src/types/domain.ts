@@ -15,17 +15,24 @@ export interface AuthenticatedUser {
 }
 
 export interface PositionWithRelations extends PositionRow {
-  department: Pick<DepartmentRow, "id" | "name">;
+  department: Pick<DepartmentRow, "id" | "code" | "name">;
   parent_position: Pick<PositionRow, "id" | "name"> | null;
+  functional_parent?: Pick<PositionRow, "id" | "name"> | null;
   employees: Pick<EmployeeRow, "id" | "full_name">[];
 }
 
 export interface OrgChartNodeData {
   positionId: string;
+  positionCode?: string | null;
   positionName: string;
   departmentId: string;
+  departmentCode?: string | null;
   departmentName: string;
   parentPositionId: string | null;
+  functionalParentId?: string | null;
+  grade?: string | null;
+  workLocation?: string | null;
+  nodeType?: "structural" | "assistant";
   level: number | null;
   sortOrder: number;
   /** Always displays employee names, or ["Kosong"] when vacant. */
@@ -51,4 +58,8 @@ export type BrandingConfig = Pick<
   | "prepared_by"
   | "reviewed_by"
   | "approved_by"
+  | "document_code_prefix"
+  | "so_version"
+  | "so_effective_date"
+  | "standard_hse_clause"
 >;

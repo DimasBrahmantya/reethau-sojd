@@ -16,7 +16,7 @@ export async function listDepartmentsWithMeta(): Promise<DepartmentWithMeta[]> {
     supabase
       .from("departments")
       .select(
-        "id, name, description, created_at, updated_at, created_by, updated_by"
+        "id, code, name, description, created_at, updated_at, created_by, updated_by"
       )
       .order("name", { ascending: true }),
     supabase.from("positions").select("id, department_id"),

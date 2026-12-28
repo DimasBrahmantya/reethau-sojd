@@ -38,6 +38,16 @@ export function BrandingSettingsDialog({
   const [preparedBy, setPreparedBy] = useState(branding.preparedBy ?? "");
   const [reviewedBy, setReviewedBy] = useState(branding.reviewedBy ?? "");
   const [approvedBy, setApprovedBy] = useState(branding.approvedBy ?? "");
+  const [documentCodePrefix, setDocumentCodePrefix] = useState(
+    branding.documentCodePrefix || "RCE"
+  );
+  const [soVersion, setSoVersion] = useState(branding.soVersion ?? "");
+  const [soEffectiveDate, setSoEffectiveDate] = useState(
+    branding.soEffectiveDate ?? ""
+  );
+  const [standardHseClause, setStandardHseClause] = useState(
+    branding.standardHseClause ?? ""
+  );
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -53,6 +63,10 @@ export function BrandingSettingsDialog({
         preparedBy,
         reviewedBy,
         approvedBy,
+        documentCodePrefix,
+        soVersion: soVersion || null,
+        soEffectiveDate: soEffectiveDate || null,
+        standardHseClause: standardHseClause || null,
       });
 
       if (!res.success) {
@@ -68,7 +82,7 @@ export function BrandingSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px]">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[580px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-[17px]">
             <Palette className="h-4 w-4 text-primary" />
@@ -141,6 +155,76 @@ export function BrandingSettingsDialog({
                 Default Reethau: #007643
               </span>
             </div>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <p className="text-xs font-bold tracking-wide text-brand-dark uppercase">
+              Penomoran Dokumen &amp; Versi Struktur Organisasi
+            </p>
+            <div className="mt-2.5 grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="doc-prefix" className="text-[11px] font-semibold">
+                  Prefix Kode Dokumen
+                </Label>
+                <Input
+                  id="doc-prefix"
+                  value={documentCodePrefix}
+                  onChange={(e) =>
+                    setDocumentCodePrefix(e.target.value.toUpperCase())
+                  }
+                  placeholder="RCE"
+                  maxLength={15}
+                  disabled={isPending}
+                  className="h-8 font-mono text-xs uppercase"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="so-version" className="text-[11px] font-semibold">
+                  Versi / Revisi SO
+                </Label>
+                <Input
+                  id="so-version"
+                  value={soVersion}
+                  onChange={(e) => setSoVersion(e.target.value)}
+                  placeholder="mis. Rev. 01"
+                  maxLength={40}
+                  disabled={isPending}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="so-effective" className="text-[11px] font-semibold">
+                  Tanggal Berlaku SO
+                </Label>
+                <Input
+                  id="so-effective"
+                  type="date"
+                  value={soEffectiveDate}
+                  onChange={(e) => setSoEffectiveDate(e.target.value)}
+                  disabled={isPending}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <Label htmlFor="hse-clause" className="text-xs font-bold tracking-wide text-brand-dark uppercase">
+              Blok Standar K3L / HSE &amp; Kepatuhan JD (Opsional)
+            </Label>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Jika diisi, paragraf ini otomatis ditempel pada seluruh dokumen Job Description.
+            </p>
+            <Textarea
+              id="hse-clause"
+              value={standardHseClause}
+              onChange={(e) => setStandardHseClause(e.target.value)}
+              placeholder="mis. Mematuhi seluruh kebijakan K3L/HSE, standar keselamatan kerja, dan kerahasiaan informasi perusahaan..."
+              rows={3}
+              maxLength={2000}
+              disabled={isPending}
+              className="mt-2 text-xs"
+            />
           </div>
 
           <div className="border-t border-border pt-3">

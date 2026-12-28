@@ -21,8 +21,16 @@ import {
   WidthType,
   type ISectionOptions,
 } from "docx";
-import { renderOrgChartImages } from "./org-chart-renderer";
 import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+} from "@/types/database";
+import {
+  renderMiniPositionChart,
+  renderOrgChartImages,
+} from "./org-chart-renderer";
+import {
+  computeDefaultNextReviewDate,
   EXPORT_COLORS,
   EXPORT_PAPER,
   formatExportDate,
@@ -381,10 +389,36 @@ function buildSoSection(
   );
 
   const charts = [chartBundle.overview, ...chartBundle.branchCharts];
-  const filledCount = snapshot.orgPositions.filter((p) => !p.isVacant).length;
-  const vacantCount = snapshot.orgPositions.length - filledCount;
+  const { headcountSummary, branding } = snapshot;
+  const soVersionPrefix = [
+    branding.soVersion,
+    branding.soEffectiveDate
+      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const children: Array<Paragraph | Table> = [];
+
+  // Compact automatic headcount & legend summary line
+  const deptRecap = headcountSummary.byDepartment
+    .slice(0, 6)
+    .map((d) => `${d.departmentCode || d.departmentName}: ${d.totalPositions}`)
+    .join(" | ");
+  children.push(
+    new Paragraph({
+      spacing: { after: 80 },
+      children: [
+        new TextRun({
+          text: `Ringkasan Headcount: ${headcountSummary.totalDepartments} Divisi, ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong, ${headcountSummary.totalHolders} Pemegang)  ·  Rekap: ${deptRecap}`,
+          size: 15,
+          color: stripHash(EXPORT_COLORS.muted),
+          font: FONT_FAMILY,
+        }),
+      ],
+    })
+  );
 
   charts.forEach((chart, idx) => {
     if (idx > 0) {
@@ -449,7 +483,12 @@ function buildSoSection(
         snapshot.branding,
         logoBuffer,
         "STRUKTUR ORGANISASI PERUSAHAAN",
-        `${snapshot.departments.length} Divisi · ${snapshot.orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong)`,
+        [
+          soVersionPrefix,
+          `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong)`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
         exportedLabel,
         usableWidthTwip
       ),
@@ -489,8 +528,16 @@ function buildJdSection(
     const holderDisplay = !options.showHolders
       ? "—"
       : pos.holderNames.length > 0
-        ? pos.holderNames.join(", ")
+        ? `${pos.holderNames.join(", ")} (${pos.holderNames.length} orang)`
         : "Kosong (Belum Terisi)";
+
+    const directReportsDisplay =
+      pos.directReportCount > 0
+        ? `${pos.directReports.slice(0, 4).join(", ")}${pos.directReportCount > 4 ? ` (+${pos.directReportCount - 4} lainnya)` : ""} [${pos.directReportCount} langsung / ${pos.totalSubordinateCount} total]`
+        : "Tidak ada (Kontributor Individual)";
+
+    const nextReviewStr =
+      jd.next_review_date ?? computeDefaultNextReviewDate(jd.effective_date);
 
     // Position Identity Table (controlled column widths)
     const c1 = Math.round(usableWidthTwip * 0.18);
@@ -499,7 +546,14 @@ function buildJdSection(
     const c4 = usableWidthTwip - c1 - c2 - c3;
 
     const idRowsData: Array<[string, string, string, string]> = [
-      ["Nama Jabatan", pos.positionName, "Kode Dokumen", jd.document_code || "-"],
+      [
+        "Nama Jabatan",
+        pos.positionCode
+          ? `${pos.positionName} (${pos.positionCode})`
+          : pos.positionName,
+        "Kode Dokumen",
+        jd.document_code || "-",
+      ],
       ["Divisi", pos.departmentName, "Versi Aktif", `v${jd.version_number} (Aktif)`],
       [
         "Atasan Langsung",
@@ -507,8 +561,27 @@ function buildJdSection(
         "Tanggal Berlaku",
         formatExportDate(jd.effective_date),
       ],
-      ["Pemegang Jabatan", holderDisplay, "Status", "Berlaku / Resmi"],
+      [
+        "Pemegang Jabatan",
+        holderDisplay,
+        "Review Berikutnya",
+        formatExportDate(nextReviewStr),
+      ],
+      [
+        "Bawahan Langsung",
+        directReportsDisplay,
+        "Grade / Lokasi",
+        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+      ],
     ];
+    if (pos.functionalParentName) {
+      idRowsData.push([
+        "Atasan Koordinasi",
+        pos.functionalParentName,
+        "Level Hierarki",
+        `Level ${pos.level ?? pos.computedDepth}`,
+      ]);
+    }
 
     children.push(
       new Table({
@@ -602,7 +675,52 @@ function buildJdSection(
       })
     );
 
-    children.push(new Paragraph({ spacing: { after: 140 }, children: [] }));
+    children.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
+
+    // Auto-generated 3-Level Mini Org Chart (Structural Context)
+    const miniChart = renderMiniPositionChart(
+      pos.positionId,
+      snapshot.orgPositions,
+      snapshot.departments,
+      {
+        showHolders: options.showHolders,
+        branding: snapshot.branding,
+      }
+    );
+    if (miniChart) {
+      const fittedMini = fitImageDimensions(
+        miniChart.width,
+        miniChart.height,
+        595,
+        235
+      );
+      children.push(
+        new Paragraph({
+          spacing: { after: 40 },
+          keepNext: true,
+          children: [
+            new TextRun({
+              text: "POSISI DALAM STRUKTUR ORGANISASI",
+              bold: true,
+              size: 17,
+              color: darkHex,
+              font: FONT_FAMILY,
+            }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 140 },
+          children: [
+            new ImageRun({
+              type: "png",
+              data: miniChart.pngBuffer,
+              transformation: fittedMini,
+            }),
+          ],
+        })
+      );
+    }
 
     // Structured JD Content Table with repeating header
     const noColW = Math.round(usableWidthTwip * 0.24);
@@ -675,9 +793,10 @@ function buildJdSection(
       ...makeListParagraphs(jd.work_relationships?.external ?? [], "Tidak ada."),
     ];
 
+    let secNum = 1;
     const sectionRows: Array<{ label: string; content: Paragraph[] }> = [
       {
-        label: "1. Tujuan Jabatan",
+        label: `${secNum++}. Tujuan Jabatan`,
         content: [
           new Paragraph({
             children: [
@@ -692,38 +811,85 @@ function buildJdSection(
         ],
       },
       {
-        label: "2. Tugas & Tanggung Jawab Utama",
+        label: `${secNum++}. Tugas & Tanggung Jawab Utama`,
         content: makeListParagraphs(
           jd.responsibilities,
           "Belum ada tugas yang dicatat."
         ),
       },
       {
-        label: "3. Wewenang",
+        label: `${secNum++}. Wewenang`,
         content: makeListParagraphs(
           jd.authorities,
           "Belum ada wewenang yang dicatat."
         ),
       },
-      {
-        label: "4. Kualifikasi Jabatan",
-        content: makeListParagraphs(
-          jd.qualifications,
-          "Belum ada kualifikasi yang dicatat."
-        ),
-      },
-      {
-        label: "5. Hubungan Kerja",
-        content: workRelParagraphs,
-      },
-      {
-        label: "6. Indikator Kinerja (KPI)",
-        content: makeListParagraphs(
-          jd.performance_indicators ?? [],
-          "Tidak ada indikator kinerja tercatat."
-        ),
-      },
     ];
+
+    if (jd.job_dimensions && jd.job_dimensions.length > 0) {
+      sectionRows.push({
+        label: `${secNum++}. Dimensi Jabatan`,
+        content: makeListParagraphs(jd.job_dimensions),
+      });
+    }
+
+    sectionRows.push({
+      label: `${secNum++}. Kualifikasi Jabatan`,
+      content: makeListParagraphs(
+        jd.qualifications,
+        "Belum ada kualifikasi yang dicatat."
+      ),
+    });
+
+    const comp = normalizeCompetencies(jd.competencies);
+    if (comp) {
+      const compLines: string[] = [];
+      if (comp.core.length > 0)
+        compLines.push(`Kompetensi Inti (Core): ${comp.core.join(", ")}`);
+      if (comp.managerial.length > 0)
+        compLines.push(`Kompetensi Manajerial: ${comp.managerial.join(", ")}`);
+      if (comp.technical.length > 0)
+        compLines.push(`Kompetensi Teknis: ${comp.technical.join(", ")}`);
+      sectionRows.push({
+        label: `${secNum++}. Klasifikasi Kompetensi`,
+        content: makeListParagraphs(compLines),
+      });
+    }
+
+    sectionRows.push({
+      label: `${secNum++}. Hubungan Kerja`,
+      content: workRelParagraphs,
+    });
+
+    const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
+    if (kpiItems.length > 0) {
+      sectionRows.push({
+        label: `${secNum++}. Indikator Kinerja (KPI)`,
+        content: makeListParagraphs(
+          kpiItems.map((k) =>
+            k.metric ? `${k.indicator} (${k.metric})` : k.indicator
+          )
+        ),
+      });
+    }
+
+    if (snapshot.branding.standardHseClause) {
+      sectionRows.push({
+        label: `${secNum++}. K3L / HSE & Kepatuhan`,
+        content: [
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: snapshot.branding.standardHseClause,
+                size: 18,
+                color: stripHash(EXPORT_COLORS.body),
+                font: FONT_FAMILY,
+              }),
+            ],
+          }),
+        ],
+      });
+    }
 
     children.push(
       new Table({
@@ -819,6 +985,114 @@ function buildJdSection(
         ],
       })
     );
+
+    // Auto-generated Revision History Table (ISO Document Control)
+    if (pos.revisionHistory.length > 0) {
+      const rw1 = Math.round(usableWidthTwip * 0.1);
+      const rw2 = Math.round(usableWidthTwip * 0.12);
+      const rw3 = Math.round(usableWidthTwip * 0.16);
+      const rw4 = Math.round(usableWidthTwip * 0.22);
+      const rw5 = usableWidthTwip - rw1 - rw2 - rw3 - rw4;
+
+      children.push(
+        new Paragraph({
+          spacing: { before: 160, after: 60 },
+          keepNext: true,
+          children: [
+            new TextRun({
+              text: "RIWAYAT REVISI DOKUMEN",
+              bold: true,
+              size: 17,
+              color: darkHex,
+              font: FONT_FAMILY,
+            }),
+          ],
+        }),
+        new Table({
+          width: { size: usableWidthTwip, type: WidthType.DXA },
+          columnWidths: [rw1, rw2, rw3, rw4, rw5],
+          borders: {
+            top: THIN_BORDER,
+            bottom: THIN_BORDER,
+            left: THIN_BORDER,
+            right: THIN_BORDER,
+            insideHorizontal: THIN_BORDER,
+            insideVertical: THIN_BORDER,
+          },
+          rows: [
+            new TableRow({
+              tableHeader: true,
+              cantSplit: true,
+              children: [
+                ["Versi", rw1],
+                ["Status", rw2],
+                ["Tgl. Berlaku", rw3],
+                ["Penyusun", rw4],
+                ["Catatan Revisi", rw5],
+              ].map(
+                ([title, w]) =>
+                  new TableCell({
+                    width: { size: w as number, type: WidthType.DXA },
+                    shading: { type: ShadingType.CLEAR, fill: softFill },
+                    margins: { top: 60, bottom: 60, left: 80, right: 80 },
+                    children: [
+                      new Paragraph({
+                        children: [
+                          new TextRun({
+                            text: title as string,
+                            bold: true,
+                            size: 16,
+                            color: darkHex,
+                            font: FONT_FAMILY,
+                          }),
+                        ],
+                      }),
+                    ],
+                  })
+              ),
+            }),
+            ...pos.revisionHistory.map(
+              (rev) =>
+                new TableRow({
+                  cantSplit: true,
+                  children: [
+                    [`v${rev.versionNumber}`, rw1],
+                    [rev.status === "active" ? "Aktif" : "Arsip", rw2],
+                    [formatExportDate(rev.effectiveDate), rw3],
+                    [rev.updatedByName || "-", rw4],
+                    [
+                      rev.changeSummary ||
+                        (rev.versionNumber === 1
+                          ? "Penerbitan awal"
+                          : "Pembaruan dokumen"),
+                      rw5,
+                    ],
+                  ].map(
+                    ([val, w], idx) =>
+                      new TableCell({
+                        width: { size: w as number, type: WidthType.DXA },
+                        margins: { top: 55, bottom: 55, left: 80, right: 80 },
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: val as string,
+                                bold: idx === 0,
+                                size: 16,
+                                color: stripHash(EXPORT_COLORS.body),
+                                font: FONT_FAMILY,
+                              }),
+                            ],
+                          }),
+                        ],
+                      })
+                  ),
+                })
+            ),
+          ],
+        })
+      );
+    }
 
     if (options.includeSignatures) {
       children.push(new Paragraph({ spacing: { before: 180 }, children: [] }));

@@ -57,6 +57,54 @@ export async function createJobDescriptionDraftAction(
         ? latestVersions[0].version_number + 1
         : 1;
 
+    // Auto-generate document_code when left empty: PREFIX-JD-DEPTCODE-SEQ
+    let resolvedDocCode = parsed.data.documentCode;
+    if (!resolvedDocCode) {
+      const [settingsRes, posRes] = await Promise.all([
+        supabase
+          .from("company_settings")
+          .select("document_code_prefix")
+          .eq("id", 1)
+          .maybeSingle(),
+        supabase
+          .from("positions")
+          .select("code, department_id, departments(code, name)")
+          .eq("id", parsed.data.positionId)
+          .maybeSingle(),
+      ]);
+      const prefix =
+        (settingsRes.data?.document_code_prefix as string | null)?.trim() || "RCE";
+      const deptObj = Array.isArray(posRes.data?.departments)
+        ? posRes.data?.departments[0]
+        : posRes.data?.departments;
+      const rawDeptCode =
+        (deptObj as { code?: string | null; name?: string } | null)?.code?.trim() ||
+        (deptObj as { name?: string } | null)?.name
+          ?.replace(/[^A-Za-z0-9]/g, "")
+          .slice(0, 3)
+          .toUpperCase() ||
+        "GEN";
+      const posCode = (posRes.data?.code as string | null)?.trim();
+      if (posCode) {
+        resolvedDocCode = `${prefix}-JD-${posCode}`;
+      } else {
+        const { count } = await supabase
+          .from("positions")
+          .select("id", { count: "exact", head: true })
+          .eq("department_id", posRes.data?.department_id ?? "");
+        const seq = String(Math.max(1, count ?? 1)).padStart(3, "0");
+        resolvedDocCode = `${prefix}-JD-${rawDeptCode}-${seq}`;
+      }
+    }
+
+    // Auto-calculate next_review_date (+1 year from effective_date) if not explicitly provided
+    let resolvedNextReview = parsed.data.nextReviewDate;
+    if (!resolvedNextReview && parsed.data.effectiveDate) {
+      const [y, m, d] = parsed.data.effectiveDate.split("-").map(Number);
+      const day = m === 2 && d === 29 ? 28 : d;
+      resolvedNextReview = `${y + 1}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
     const { data, error } = await supabase
       .from("job_descriptions")
       .insert({
@@ -66,11 +114,15 @@ export async function createJobDescriptionDraftAction(
         job_purpose: parsed.data.jobPurpose,
         responsibilities: parsed.data.responsibilities,
         authorities: parsed.data.authorities,
+        job_dimensions: parsed.data.jobDimensions,
         qualifications: parsed.data.qualifications,
+        competencies: parsed.data.competencies,
         work_relationships: parsed.data.workRelationships,
         performance_indicators: parsed.data.performanceIndicators,
-        document_code: parsed.data.documentCode,
+        document_code: resolvedDocCode,
         effective_date: parsed.data.effectiveDate,
+        next_review_date: resolvedNextReview,
+        change_summary: parsed.data.changeSummary,
         created_by: admin.id,
         updated_by: admin.id,
       })
@@ -136,17 +188,28 @@ export async function updateJobDescriptionDraftAction(
       };
     }
 
+    let resolvedNextReview = parsed.data.nextReviewDate;
+    if (!resolvedNextReview && parsed.data.effectiveDate) {
+      const [y, m, d] = parsed.data.effectiveDate.split("-").map(Number);
+      const day = m === 2 && d === 29 ? 28 : d;
+      resolvedNextReview = `${y + 1}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
     const { data, error } = await supabase
       .from("job_descriptions")
       .update({
         job_purpose: parsed.data.jobPurpose,
         responsibilities: parsed.data.responsibilities,
         authorities: parsed.data.authorities,
+        job_dimensions: parsed.data.jobDimensions,
         qualifications: parsed.data.qualifications,
+        competencies: parsed.data.competencies,
         work_relationships: parsed.data.workRelationships,
         performance_indicators: parsed.data.performanceIndicators,
         document_code: parsed.data.documentCode,
         effective_date: parsed.data.effectiveDate,
+        next_review_date: resolvedNextReview,
+        change_summary: parsed.data.changeSummary,
         updated_by: admin.id,
       })
       .eq("id", parsed.data.id)

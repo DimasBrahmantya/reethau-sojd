@@ -2,7 +2,10 @@
 
 import { useMemo } from "react";
 import { ReethauLogo } from "@/components/brand/reethau-logo";
-import { buildOrgChartSvg } from "@/lib/export/org-chart-svg";
+import {
+  buildOrgChartSvg,
+  selectJdOrgChartPositions,
+} from "@/lib/export/org-chart-svg";
 import type {
   ExportBranding,
   ExportDocumentType,
@@ -14,6 +17,10 @@ import type {
   OrgChartPositionItem,
 } from "@/lib/org-chart/types";
 import { formatDateId } from "@/lib/utils/format";
+import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+} from "@/types/database";
 
 interface A4PreviewStageProps {
   type: ExportDocumentType;
@@ -152,8 +159,37 @@ export function A4PreviewStage({
     });
   }, [isLandscape, orgPositions, departments, showHolders, rankdir, branding]);
 
+  const miniJdSvg = useMemo(() => {
+    if (isLandscape || !selectedJdPosition) return null;
+    const subset = selectJdOrgChartPositions(
+      selectedJdPosition.positionId,
+      orgPositions
+    );
+    if (subset.length < 2) return null;
+
+    return buildOrgChartSvg(subset, departments, {
+      showHolders,
+      rankdir: "TB",
+      compact: true,
+      highlightPositionId: selectedJdPosition.positionId,
+      branding,
+    });
+  }, [isLandscape, selectedJdPosition, orgPositions, departments, showHolders, branding]);
+
   const filledCount = orgPositions.filter((p) => !p.isVacant).length;
   const vacantCount = orgPositions.length - filledCount;
+  const totalHolders = orgPositions.reduce(
+    (sum, p) => sum + p.holderNames.length,
+    0
+  );
+  const soVersionPrefix = [
+    branding.soVersion,
+    branding.soEffectiveDate
+      ? `Berlaku ${formatDateId(branding.soEffectiveDate)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="print-stage flex flex-col items-center rounded-xl border border-input bg-[#E2E8F0] p-4 sm:p-6">
@@ -176,7 +212,12 @@ export function A4PreviewStage({
           <A4HeaderPreview
             branding={branding}
             title="STRUKTUR ORGANISASI PERUSAHAAN"
-            metaLine={`${departments.length} Divisi · ${orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong)`}
+            metaLine={[
+              soVersionPrefix,
+              `${departments.length} Divisi · ${orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong · ${totalHolders} Pemegang)`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             exportedLabel={exportedLabel}
           />
 
@@ -260,11 +301,51 @@ export function A4PreviewStage({
                       {!showHolders
                         ? "—"
                         : selectedJdPosition.holderNames.length > 0
-                          ? selectedJdPosition.holderNames.join(", ")
+                          ? `${selectedJdPosition.holderNames.join(", ")} (${selectedJdPosition.holderNames.length})`
                           : "Kosong"}
                     </span>
                   </div>
+                  <div>
+                    <span className="font-bold text-brand-dark">Bawahan Langsung: </span>
+                    <span>
+                      {selectedJdPosition.directReportCount > 0
+                        ? `${selectedJdPosition.directReportCount} langsung (${selectedJdPosition.totalSubordinateCount} total)`
+                        : "Tidak ada"}
+                    </span>
+                  </div>
+                  {(selectedJdPosition.grade || selectedJdPosition.workLocation) && (
+                    <div>
+                      <span className="font-bold text-brand-dark">Grade / Lokasi: </span>
+                      <span>
+                        {[selectedJdPosition.grade, selectedJdPosition.workLocation]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {/* Auto 3-Level Mini Org Chart */}
+                {miniJdSvg && miniJdSvg.nodeCount > 0 && (
+                  <div className="mt-3">
+                    <p
+                      className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                      style={{
+                        backgroundColor: branding.primarySoftColor,
+                        color: branding.primaryDarkColor,
+                        borderLeft: `3px solid ${branding.primaryColor}`,
+                      }}
+                    >
+                      Posisi dalam Struktur Organisasi
+                    </p>
+                    <div className="mt-1 flex items-center justify-center rounded border border-border bg-card p-2">
+                      <div
+                        className="flex w-full items-center justify-center [&>svg]:block [&>svg]:h-auto [&>svg]:max-h-[260px] [&>svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: miniJdSvg.svg }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* 6 JD Sections */}
                 <div className="mt-3.5 space-y-2.5">
@@ -366,6 +447,79 @@ export function A4PreviewStage({
                       </div>
                     </div>
 
+                    {(() => {
+                      const kpiList = normalizePerformanceIndicators(
+                        selectedJdPosition.activeJd.performance_indicators
+                      );
+                      if (kpiList.length === 0) return null;
+                      return (
+                        <div>
+                          <p
+                            className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                            style={{
+                              backgroundColor: branding.primarySoftColor,
+                              color: branding.primaryDarkColor,
+                              borderLeft: `3px solid ${branding.primaryColor}`,
+                            }}
+                          >
+                            6. Indikator Kinerja (KPI)
+                          </p>
+                          <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                            {kpiList.map((item, i) => (
+                              <li key={i}>
+                                {item.indicator}
+                                {item.metric ? ` (${item.metric})` : ""}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Optional: Competencies / HSE / Revision History */}
+                  {(() => {
+                    const comp = normalizeCompetencies(
+                      selectedJdPosition.activeJd.competencies
+                    );
+                    if (!comp) return null;
+                    return (
+                      <div>
+                        <p
+                          className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                          style={{
+                            backgroundColor: branding.primarySoftColor,
+                            color: branding.primaryDarkColor,
+                            borderLeft: `3px solid ${branding.primaryColor}`,
+                          }}
+                        >
+                          Klasifikasi Kompetensi
+                        </p>
+                        <div className="mt-1 space-y-0.5 px-1 text-[9.5px]">
+                          {comp.core.length > 0 && (
+                            <p>
+                              <span className="font-semibold">Inti:</span>{" "}
+                              {comp.core.join(", ")}
+                            </p>
+                          )}
+                          {comp.managerial.length > 0 && (
+                            <p>
+                              <span className="font-semibold">Manajerial:</span>{" "}
+                              {comp.managerial.join(", ")}
+                            </p>
+                          )}
+                          {comp.technical.length > 0 && (
+                            <p>
+                              <span className="font-semibold">Teknis:</span>{" "}
+                              {comp.technical.join(", ")}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {branding.standardHseClause && (
                     <div>
                       <p
                         className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
@@ -375,22 +529,43 @@ export function A4PreviewStage({
                           borderLeft: `3px solid ${branding.primaryColor}`,
                         }}
                       >
-                        6. Indikator Kinerja (KPI)
+                        K3L / HSE &amp; Kepatuhan
                       </p>
-                      {selectedJdPosition.activeJd.performance_indicators &&
-                      selectedJdPosition.activeJd.performance_indicators.length > 0 ? (
-                        <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-                          {selectedJdPosition.activeJd.performance_indicators.map(
-                            (item, i) => (
-                              <li key={i}>{item}</li>
-                            )
-                          )}
-                        </ol>
-                      ) : (
-                        <p className="mt-1 px-1 text-muted-foreground">-</p>
-                      )}
+                      <p className="mt-1 whitespace-pre-line px-1 text-[9.5px]">
+                        {branding.standardHseClause}
+                      </p>
                     </div>
-                  </div>
+                  )}
+
+                  {selectedJdPosition.revisionHistory.length > 0 && (
+                    <div>
+                      <p
+                        className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                        style={{
+                          backgroundColor: branding.primarySoftColor,
+                          color: branding.primaryDarkColor,
+                          borderLeft: `3px solid ${branding.primaryColor}`,
+                        }}
+                      >
+                        Riwayat Revisi Dokumen
+                      </p>
+                      <div className="mt-1 space-y-0.5 px-1 text-[9px] text-slate-600">
+                        {selectedJdPosition.revisionHistory.map((r) => (
+                          <p key={r.versionNumber}>
+                            <span className="font-semibold text-foreground">
+                              v{r.versionNumber}
+                            </span>{" "}
+                            ({r.status === "active" ? "Aktif" : "Arsip"}) ·{" "}
+                            {formatDateId(r.effectiveDate)} ·{" "}
+                            {r.changeSummary ||
+                              (r.versionNumber === 1
+                                ? "Penerbitan awal"
+                                : "Pembaruan dokumen")}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {includeSignatures && <SignatureBlockPreview branding={branding} />}

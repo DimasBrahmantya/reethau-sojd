@@ -35,6 +35,7 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
   const isRoot = depth === 0;
   const isLevel2 = depth === 1;
   const isCompact = depth >= 2;
+  const isAssistant = item.nodeType === "assistant";
 
   const targetPos = rankdir === "LR" ? Position.Left : Position.Top;
   const sourcePos = rankdir === "LR" ? Position.Right : Position.Bottom;
@@ -78,7 +79,9 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
                 ? "border-warning-border bg-card hover:border-warning"
                 : isRoot
                   ? "border-brand-dark bg-card hover:border-primary"
-                  : "border-input bg-card hover:border-primary/70",
+                  : isAssistant
+                    ? "border-dashed border-sky-400 bg-sky-50/40 hover:border-sky-600"
+                    : "border-input bg-card hover:border-primary/70",
         isDimmed && "opacity-35"
       )}
     >
@@ -130,19 +133,36 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
         )}
       >
         <div>
-          {/* Department label */}
-          <p
-            className={cn(
-              "truncate font-bold tracking-wider uppercase",
-              isRoot
-                ? "text-[11px] text-primary"
-                : isLevel2
-                  ? "text-[10px] text-primary/90"
-                  : "text-[10px] text-muted-foreground"
-            )}
-          >
-            {item.departmentName ?? "Divisi Tidak Valid"}
-          </p>
+          {/* Department label + optional Assistant / Multi-holder badges */}
+          <div className="flex items-center justify-between gap-1.5">
+            <p
+              className={cn(
+                "truncate font-bold tracking-wider uppercase",
+                isRoot
+                  ? "text-[11px] text-primary"
+                  : isLevel2
+                    ? "text-[10px] text-primary/90"
+                    : "text-[10px] text-muted-foreground"
+              )}
+            >
+              {item.departmentName ?? "Divisi Tidak Valid"}
+            </p>
+            <div className="flex shrink-0 items-center gap-1">
+              {isAssistant && (
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-sky-700 uppercase">
+                  Asisten
+                </span>
+              )}
+              {item.holderNames.length > 1 && (
+                <span
+                  title={`${item.holderNames.length} pemegang jabatan`}
+                  className="rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand-text tabular-nums"
+                >
+                  {item.holderNames.length}
+                </span>
+              )}
+            </div>
+          </div>
 
           {/* Position title */}
           <p

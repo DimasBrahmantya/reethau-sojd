@@ -30,11 +30,13 @@ export async function getOrgChartPageData(
     await Promise.all([
       supabase
         .from("departments")
-        .select("id, name")
+        .select("id, code, name")
         .order("name", { ascending: true }),
       supabase
         .from("positions")
-        .select("id, department_id, parent_position_id, name, level, sort_order")
+        .select(
+          "id, department_id, parent_position_id, functional_parent_id, code, name, grade, work_location, node_type, level, sort_order"
+        )
         .order("sort_order", { ascending: true })
         .order("name", { ascending: true }),
       supabase
@@ -53,7 +55,8 @@ export async function getOrgChartPageData(
   const rawEmployees = employeesRes.data ?? [];
   const rawJds = jdsRes.data ?? [];
 
-  const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+  const deptMap = new Map(departments.map((d) => [d.id, d]));
+  const posNameMap = new Map(rawPositions.map((p) => [p.id, p.name]));
 
   const holdersByPos = new Map<string, string[]>();
   for (const emp of rawEmployees) {
@@ -90,13 +93,23 @@ export async function getOrgChartPageData(
     const activeJd = activeJdByPos.get(pos.id) ?? null;
     const draftJdVersion =
       role === "admin" ? (draftJdByPos.get(pos.id) ?? null) : null;
+    const dept = deptMap.get(pos.department_id);
 
     return {
       positionId: pos.id,
+      positionCode: pos.code ?? null,
       positionName: pos.name,
       departmentId: pos.department_id,
-      departmentName: deptMap.get(pos.department_id) ?? null,
+      departmentCode: dept?.code ?? null,
+      departmentName: dept?.name ?? null,
       parentPositionId: pos.parent_position_id,
+      functionalParentId: pos.functional_parent_id ?? null,
+      functionalParentName: pos.functional_parent_id
+        ? (posNameMap.get(pos.functional_parent_id) ?? null)
+        : null,
+      grade: pos.grade ?? null,
+      workLocation: pos.work_location ?? null,
+      nodeType: pos.node_type === "assistant" ? "assistant" : "structural",
       level: pos.level,
       sortOrder: pos.sort_order,
       holderNames,

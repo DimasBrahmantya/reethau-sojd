@@ -38,6 +38,10 @@ import type {
 } from "@/lib/queries/job-descriptions";
 import { cn } from "@/lib/utils/cn";
 import { formatDateId, formatDateTimeId } from "@/lib/utils/format";
+import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+} from "@/types/database";
 
 interface JobDescriptionsManagerProps {
   bundles: PositionJdBundle[];
@@ -252,23 +256,16 @@ export function JobDescriptionsManager({
                 </Button>
               )}
             </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              {selectedBundle?.activeJd && (
-                <Button asChild size="sm" className="h-9 px-3.5">
-                  <Link
-                    href={`/export?type=jd&positionId=${encodeURIComponent(selectedBundle.positionId)}`}
-                  >
-                    <Download className="mr-1.5 h-4 w-4" />
-                    Export JD Ini
-                  </Link>
-                </Button>
-              )}
-              <span className="inline-flex h-[30px] items-center rounded-md border border-input bg-secondary px-3 text-xs font-medium text-secondary-foreground">
-                Mode Hanya Lihat &amp; Export
-              </span>
-            </div>
-          )
+          ) : selectedBundle?.activeJd ? (
+            <Button asChild size="sm" className="h-9 px-3.5">
+              <Link
+                href={`/export?type=jd&positionId=${encodeURIComponent(selectedBundle.positionId)}`}
+              >
+                <Download className="mr-1.5 h-4 w-4" />
+                Export JD Ini
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -421,6 +418,9 @@ export function JobDescriptionsManager({
                   <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     KODE: {displayedVersion?.document_code || "-"} · BERLAKU:{" "}
                     {formatDateId(displayedVersion?.effective_date)}
+                    {displayedVersion?.next_review_date
+                      ? ` · REVIEW: ${formatDateId(displayedVersion.next_review_date)}`
+                      : ""}
                   </p>
                   {displayedVersion ? (
                     <StatusPill
@@ -435,28 +435,67 @@ export function JobDescriptionsManager({
                 </div>
 
                 {/* Title & position context */}
-                <h2 className="mt-2 font-display text-[22px] font-bold tracking-tight text-foreground">
-                  {selectedBundle.positionName}
-                </h2>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-[22px] font-bold tracking-tight text-foreground">
+                    {selectedBundle.positionName}
+                  </h2>
+                  {selectedBundle.positionCode && (
+                    <span className="rounded bg-secondary px-2 py-0.5 font-mono text-xs font-semibold text-slate-600">
+                      {selectedBundle.positionCode}
+                    </span>
+                  )}
+                  {selectedBundle.grade && (
+                    <span className="rounded bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-text">
+                      {selectedBundle.grade}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 text-[13px] text-slate-600">
                   Divisi:{" "}
                   <span className="font-medium text-foreground">
                     {selectedBundle.departmentName}
-                  </span>{" "}
+                  </span>
+                  {selectedBundle.workLocation ? (
+                    <>
+                      {" "}
+                      · Lokasi:{" "}
+                      <span className="font-medium text-foreground">
+                        {selectedBundle.workLocation}
+                      </span>
+                    </>
+                  ) : null}{" "}
                   · Atasan:{" "}
                   <span className="font-medium text-foreground">
                     {selectedBundle.parentPositionName ?? "- (Root Bagan)"}
-                  </span>{" "}
+                  </span>
+                  {selectedBundle.functionalParentName ? (
+                    <>
+                      {" "}
+                      · Koordinasi:{" "}
+                      <span className="font-medium text-foreground">
+                        {selectedBundle.functionalParentName}
+                      </span>
+                    </>
+                  ) : null}{" "}
                   · Pemegang:{" "}
                   {selectedBundle.holderNames.length > 0 ? (
                     <span className="font-medium text-foreground">
-                      {selectedBundle.holderNames.join(", ")}
+                      {selectedBundle.holderNames.join(", ")} (
+                      {selectedBundle.holderNames.length})
                     </span>
                   ) : (
                     <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
                       Kosong
                     </span>
                   )}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Bawahan Langsung:{" "}
+                  <span className="font-medium text-slate-700">
+                    {selectedBundle.directReports.length > 0
+                      ? `${selectedBundle.directReports.join(", ")} (${selectedBundle.directReports.length} langsung / ${selectedBundle.totalSubordinateCount} total tim)`
+                      : "Tidak ada (Kontributor Individual)"}
+                  </span>
                 </p>
 
                 {/* Tab switcher (Admin only) */}
@@ -659,23 +698,110 @@ export function JobDescriptionsManager({
                             <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
                               6. Indikator Kinerja (KPI)
                             </h3>
-                            {displayedVersion.performance_indicators &&
-                            displayedVersion.performance_indicators.length >
-                              0 ? (
-                              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
-                                {displayedVersion.performance_indicators.map(
-                                  (item, idx) => (
-                                    <li key={idx}>{item}</li>
-                                  )
-                                )}
-                              </ul>
-                            ) : (
-                              <p className="mt-2 text-xs text-muted-foreground">
-                                Tidak ada indikator kinerja tercatat.
-                              </p>
-                            )}
+                            {(() => {
+                              const kpiList = normalizePerformanceIndicators(
+                                displayedVersion.performance_indicators
+                              );
+                              if (kpiList.length === 0) {
+                                return (
+                                  <p className="mt-2 text-xs text-muted-foreground">
+                                    Tidak ada indikator kinerja tercatat (bagian
+                                    ini otomatis disembunyikan saat cetak).
+                                  </p>
+                                );
+                              }
+                              return (
+                                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
+                                  {kpiList.map((item, idx) => (
+                                    <li key={idx}>
+                                      {item.indicator}
+                                      {item.metric && (
+                                        <span className="ml-1.5 inline-flex rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                          {item.metric}
+                                        </span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              );
+                            })()}
                           </div>
                         </div>
+
+                        {/* Optional Corporate Sections: Job Dimensions & Competencies */}
+                        {((displayedVersion.job_dimensions &&
+                          displayedVersion.job_dimensions.length > 0) ||
+                          normalizeCompetencies(displayedVersion.competencies)) && (
+                          <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
+                            {displayedVersion.job_dimensions &&
+                              displayedVersion.job_dimensions.length > 0 && (
+                                <div>
+                                  <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                                    Dimensi Jabatan
+                                  </h3>
+                                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
+                                    {displayedVersion.job_dimensions.map(
+                                      (item, idx) => (
+                                        <li key={idx}>{item}</li>
+                                      )
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+                            {(() => {
+                              const comp = normalizeCompetencies(
+                                displayedVersion.competencies
+                              );
+                              if (!comp) return null;
+                              return (
+                                <div>
+                                  <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                                    Klasifikasi Kompetensi
+                                  </h3>
+                                  <div className="mt-2 space-y-2 text-[13px] text-slate-700">
+                                    {comp.core.length > 0 && (
+                                      <p>
+                                        <span className="font-semibold text-foreground">
+                                          Inti (Core):
+                                        </span>{" "}
+                                        {comp.core.join(", ")}
+                                      </p>
+                                    )}
+                                    {comp.managerial.length > 0 && (
+                                      <p>
+                                        <span className="font-semibold text-foreground">
+                                          Manajerial:
+                                        </span>{" "}
+                                        {comp.managerial.join(", ")}
+                                      </p>
+                                    )}
+                                    {comp.technical.length > 0 && (
+                                      <p>
+                                        <span className="font-semibold text-foreground">
+                                          Teknis:
+                                        </span>{" "}
+                                        {comp.technical.join(", ")}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+
+                        {/* Standard Company HSE / Compliance Block (auto-attached) */}
+                        {selectedBundle.standardHseClause && (
+                          <div className="rounded-lg border border-primary/25 bg-brand-tint/60 p-4">
+                            <h3 className="text-xs font-bold tracking-wide text-brand-dark uppercase">
+                              Tanggung Jawab K3L / HSE &amp; Kepatuhan (Standar
+                              Perusahaan)
+                            </h3>
+                            <p className="mt-1.5 text-xs leading-5 whitespace-pre-line text-slate-700">
+                              {selectedBundle.standardHseClause}
+                            </p>
+                          </div>
+                        )}
 
                         {/* Audit Footer */}
                         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground">
@@ -758,6 +884,11 @@ export function JobDescriptionsManager({
                                   ? ` · Berlaku ${formatDateId(ver.effective_date)}`
                                   : ""}
                               </p>
+                              {ver.change_summary && (
+                                <p className="text-xs text-slate-500 italic">
+                                  Catatan: {ver.change_summary}
+                                </p>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">

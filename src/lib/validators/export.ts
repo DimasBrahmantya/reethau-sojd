@@ -55,6 +55,40 @@ export const updateCompanySettingsSchema = z.object({
     .max(120, "Nama penanda tangan maksimal 120 karakter.")
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
+  documentCodePrefix: z
+    .string()
+    .trim()
+    .min(2, "Prefix kode dokumen minimal 2 karakter.")
+    .max(15, "Prefix kode dokumen maksimal 15 karakter.")
+    .optional()
+    .default("RCE")
+    .transform((v) => v.toUpperCase())
+    .refine((v) => /^[A-Z0-9_-]+$/.test(v), {
+      message: "Prefix kode dokumen hanya boleh huruf, angka, '-' atau '_'.",
+    }),
+  soVersion: z
+    .string()
+    .trim()
+    .max(40, "Versi SO maksimal 40 karakter.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  soEffectiveDate: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), {
+      message: "Format tanggal berlaku SO tidak valid (YYYY-MM-DD).",
+    }),
+  standardHseClause: z
+    .string()
+    .trim()
+    .max(2000, "Blok standar K3L/HSE maksimal 2000 karakter.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
 });
 
 export type UpdateCompanySettingsInput = z.input<

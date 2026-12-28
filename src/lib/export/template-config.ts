@@ -130,7 +130,42 @@ export function resolveExportBranding(
     preparedBy: settings?.prepared_by?.trim() || null,
     reviewedBy: settings?.reviewed_by?.trim() || null,
     approvedBy: settings?.approved_by?.trim() || null,
+    documentCodePrefix: settings?.document_code_prefix?.trim() || "RCE",
+    soVersion: settings?.so_version?.trim() || null,
+    soEffectiveDate: settings?.so_effective_date?.trim() || null,
+    standardHseClause: settings?.standard_hse_clause?.trim() || null,
   };
+}
+
+/**
+ * Adds 1 year to a YYYY-MM-DD effective date as a default next review date.
+ */
+export function computeDefaultNextReviewDate(
+  effectiveDate: string | null | undefined
+): string | null {
+  if (!effectiveDate || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
+    return null;
+  }
+  const [y, m, d] = effectiveDate.split("-").map(Number);
+  const nextYear = y + 1;
+  // Handle Feb 29 -> Feb 28 on non-leap years
+  const day = m === 2 && d === 29 ? 28 : d;
+  return `${nextYear}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export const DEPARTMENT_PALETTE = [
+  "#007643", // Reethau Emerald
+  "#0369A1", // Sky Blue
+  "#7C3AED", // Violet
+  "#B45309", // Amber
+  "#0F766E", // Teal
+  "#BE123C", // Rose
+  "#4338CA", // Indigo
+  "#4D7C0F", // Lime
+] as const;
+
+export function getDepartmentAccentColor(index: number): string {
+  return DEPARTMENT_PALETTE[Math.abs(index) % DEPARTMENT_PALETTE.length];
 }
 
 /**

@@ -19,6 +19,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { JobDescriptionVersion } from "@/lib/queries/job-descriptions";
+import {
+  normalizeCompetencies,
+  normalizePerformanceIndicators,
+  type PerformanceIndicatorItem,
+} from "@/types/database";
 
 interface JdDraftDialogProps {
   open: boolean;
@@ -136,6 +141,12 @@ export function JdDraftDialog({
   const [effectiveDate, setEffectiveDate] = useState(
     source?.effective_date ?? ""
   );
+  const [nextReviewDate, setNextReviewDate] = useState(
+    source?.next_review_date ?? ""
+  );
+  const [changeSummary, setChangeSummary] = useState(
+    editingDraft?.change_summary ?? ""
+  );
   const [jobPurpose, setJobPurpose] = useState(source?.job_purpose ?? "");
   const [responsibilities, setResponsibilities] = useState<string[]>(() =>
     toEditableList(source?.responsibilities)
@@ -143,8 +154,21 @@ export function JdDraftDialog({
   const [authorities, setAuthorities] = useState<string[]>(() =>
     toEditableList(source?.authorities)
   );
+  const [jobDimensions, setJobDimensions] = useState<string[]>(() =>
+    toEditableList(source?.job_dimensions)
+  );
   const [qualifications, setQualifications] = useState<string[]>(() =>
     toEditableList(source?.qualifications)
+  );
+  const initialComp = normalizeCompetencies(source?.competencies);
+  const [coreCompetencies, setCoreCompetencies] = useState<string[]>(() =>
+    toEditableList(initialComp?.core)
+  );
+  const [managerialCompetencies, setManagerialCompetencies] = useState<string[]>(
+    () => toEditableList(initialComp?.managerial)
+  );
+  const [technicalCompetencies, setTechnicalCompetencies] = useState<string[]>(
+    () => toEditableList(initialComp?.technical)
   );
   const [internalRelations, setInternalRelations] = useState<string[]>(() =>
     toEditableList(source?.work_relationships?.internal)
@@ -152,9 +176,12 @@ export function JdDraftDialog({
   const [externalRelations, setExternalRelations] = useState<string[]>(() =>
     toEditableList(source?.work_relationships?.external)
   );
-  const [kpis, setKpis] = useState<string[]>(() =>
-    toEditableList(source?.performance_indicators)
-  );
+  const [kpis, setKpis] = useState<PerformanceIndicatorItem[]>(() => {
+    const normalized = normalizePerformanceIndicators(
+      source?.performance_indicators
+    );
+    return normalized.length > 0 ? normalized : [{ indicator: "", metric: "" }];
+  });
 
   const [errorText, setErrorText] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -169,7 +196,13 @@ export function JdDraftDialog({
       jobPurpose,
       responsibilities,
       authorities,
+      jobDimensions,
       qualifications,
+      competencies: {
+        core: coreCompetencies,
+        managerial: managerialCompetencies,
+        technical: technicalCompetencies,
+      },
       workRelationships: {
         internal: internalRelations,
         external: externalRelations,
@@ -177,6 +210,8 @@ export function JdDraftDialog({
       performanceIndicators: kpis,
       documentCode: documentCode || null,
       effectiveDate: effectiveDate || null,
+      nextReviewDate: nextReviewDate || null,
+      changeSummary: changeSummary || null,
     };
 
     startTransition(async () => {
@@ -234,19 +269,19 @@ export function JdDraftDialog({
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label
                   htmlFor="jd-doc-code"
                   className="text-[13px] font-medium text-slate-700"
                 >
-                  Kode Dokumen (Opsional)
+                  Kode Dokumen (Otomatis jika kosong)
                 </Label>
                 <Input
                   id="jd-doc-code"
                   value={documentCode}
                   onChange={(e) => setDocumentCode(e.target.value)}
-                  placeholder="mis. JD-OPS-001"
+                  placeholder="Auto: RCE-JD-..."
                   maxLength={60}
                   disabled={isPending}
                   className="h-9"
@@ -258,7 +293,7 @@ export function JdDraftDialog({
                   htmlFor="jd-effective-date"
                   className="text-[13px] font-medium text-slate-700"
                 >
-                  Tanggal Berlaku (Opsional)
+                  Tanggal Berlaku
                 </Label>
                 <Input
                   id="jd-effective-date"
@@ -269,6 +304,41 @@ export function JdDraftDialog({
                   className="h-9"
                 />
               </div>
+
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="jd-next-review-date"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Review Berikutnya (+1 Thn)
+                </Label>
+                <Input
+                  id="jd-next-review-date"
+                  type="date"
+                  value={nextReviewDate}
+                  onChange={(e) => setNextReviewDate(e.target.value)}
+                  disabled={isPending}
+                  className="h-9"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="jd-change-summary"
+                className="text-[13px] font-medium text-slate-700"
+              >
+                Catatan Revisi (Opsional — tampil di Tabel Riwayat Revisi)
+              </Label>
+              <Input
+                id="jd-change-summary"
+                value={changeSummary}
+                onChange={(e) => setChangeSummary(e.target.value)}
+                placeholder="mis. Penyesuaian tanggung jawab operasional & sertifikasi K3"
+                maxLength={500}
+                disabled={isPending}
+                className="h-9 text-[13px]"
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -340,13 +410,116 @@ export function JdDraftDialog({
               />
             </div>
 
-            <DynamicListField
-              label="6. Indikator Kinerja / KPI (Opsional)"
-              items={kpis}
-              onChange={setKpis}
-              placeholder="mis. Pencapaian SLA operasional >= 98%"
-              disabled={isPending}
-            />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-[13px] font-medium text-slate-700">
+                    6. Indikator Kinerja / KPI Jabatan (Opsional)
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Indikator generik jabatan tanpa target angka tahunan. Otomatis disembunyikan di cetak jika kosong.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="soft-brand"
+                  size="xs"
+                  disabled={isPending}
+                  onClick={() =>
+                    setKpis((prev) => [...prev, { indicator: "", metric: "" }])
+                  }
+                >
+                  <Plus className="mr-1 h-3 w-3" />
+                  Tambah KPI
+                </Button>
+              </div>
+              <div className="space-y-2">
+                {kpis.map((item, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="w-5 shrink-0 text-right text-xs font-medium text-muted-foreground">
+                      {idx + 1}.
+                    </span>
+                    <Input
+                      value={item.indicator}
+                      onChange={(e) => {
+                        const next = [...kpis];
+                        next[idx] = { ...next[idx], indicator: e.target.value };
+                        setKpis(next);
+                      }}
+                      placeholder="Indikator (mis. Ketepatan waktu laporan bulanan)"
+                      disabled={isPending}
+                      className="h-9 flex-1 bg-card text-[13px]"
+                    />
+                    <Input
+                      value={item.metric ?? ""}
+                      onChange={(e) => {
+                        const next = [...kpis];
+                        next[idx] = { ...next[idx], metric: e.target.value };
+                        setKpis(next);
+                      }}
+                      placeholder="Satuan / Frekuensi (opsional)"
+                      disabled={isPending}
+                      className="h-9 w-[200px] bg-card text-[13px]"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={isPending}
+                      onClick={() => {
+                        if (kpis.length <= 1) {
+                          setKpis([{ indicator: "", metric: "" }]);
+                          return;
+                        }
+                        setKpis(kpis.filter((_, i) => i !== idx));
+                      }}
+                      aria-label={`Hapus KPI ${idx + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <details className="rounded-lg border border-border bg-background/60 p-4">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                Detail Korporat Tambahan: Dimensi Jabatan &amp; Kompetensi (Opsional)
+              </summary>
+              <div className="mt-4 space-y-5">
+                <DynamicListField
+                  label="Dimensi Jabatan (Lingkup Budget / Area / Tim)"
+                  items={jobDimensions}
+                  onChange={setJobDimensions}
+                  placeholder="mis. Mengelola operasional 3 site proyek atau anggaran divisi..."
+                  disabled={isPending}
+                />
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <DynamicListField
+                    label="Kompetensi Inti (Core)"
+                    items={coreCompetencies}
+                    onChange={setCoreCompetencies}
+                    placeholder="mis. Integritas & K3"
+                    disabled={isPending}
+                  />
+                  <DynamicListField
+                    label="Kompetensi Manajerial"
+                    items={managerialCompetencies}
+                    onChange={setManagerialCompetencies}
+                    placeholder="mis. Kepemimpinan"
+                    disabled={isPending}
+                  />
+                  <DynamicListField
+                    label="Kompetensi Teknis"
+                    items={technicalCompetencies}
+                    onChange={setTechnicalCompetencies}
+                    placeholder="mis. Analisis Energi"
+                    disabled={isPending}
+                  />
+                </div>
+              </div>
+            </details>
           </div>
 
           <DialogFooter className="border-t border-border bg-background px-6 py-3.5">

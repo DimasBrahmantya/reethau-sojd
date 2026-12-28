@@ -94,12 +94,8 @@ export default async function DashboardPage() {
   return (
     <div className="flex flex-1 flex-col">
       <PageTopbar
-        title={isAdmin ? "Dashboard" : "Dashboard (Mode User)"}
-        subtitle={
-          isAdmin
-            ? `Ringkasan Struktur Organisasi & Job Description ${BRANDING_DEFAULTS.companyName}`
-            : "Akses baca-saja: lihat Struktur Organisasi, Job Description Aktif, dan Export dokumen"
-        }
+        title="Dashboard"
+        subtitle={`Ringkasan Struktur Organisasi & Job Description ${BRANDING_DEFAULTS.companyName}`}
         actions={
           isAdmin ? (
             <Button asChild size="sm" className="h-9 px-4">
@@ -108,11 +104,7 @@ export default async function DashboardPage() {
                 Kelola User &amp; Role
               </Link>
             </Button>
-          ) : (
-            <span className="inline-flex h-[30px] items-center rounded-md border border-input bg-secondary px-3 text-xs font-medium text-secondary-foreground">
-              Mode Hanya Lihat &amp; Export
-            </span>
-          )
+          ) : undefined
         }
       />
 

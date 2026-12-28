@@ -101,10 +101,17 @@ export function PositionsManager({
 
   // Position form fields
   const [name, setName] = useState("");
+  const [code, setCode] = useState("");
   const [departmentId, setDepartmentId] = useState<string>(
     departments[0]?.id ?? ""
   );
   const [parentPositionId, setParentPositionId] = useState<string>("");
+  const [functionalParentId, setFunctionalParentId] = useState<string>("");
+  const [grade, setGrade] = useState("");
+  const [workLocation, setWorkLocation] = useState("");
+  const [nodeType, setNodeType] = useState<"structural" | "assistant">(
+    "structural"
+  );
   const [level, setLevel] = useState<string>("");
   const [sortOrder, setSortOrder] = useState<string>("0");
 
@@ -213,6 +220,16 @@ export function PositionsManager({
       }));
   }, [editingId, positions]);
 
+  const functionalParentOptions: ComboboxOption[] = useMemo(() => {
+    return positions
+      .filter((p) => p.id !== editingId && p.id !== parentPositionId)
+      .map((p) => ({
+        value: p.id,
+        label: p.name,
+        sublabel: p.departmentName,
+      }));
+  }, [editingId, parentPositionId, positions]);
+
   const knownEmployeeNameOptions: ComboboxOption[] = useMemo(() => {
     const seen = new Set<string>();
     const opts: ComboboxOption[] = [];
@@ -234,12 +251,17 @@ export function PositionsManager({
   function resetForm() {
     setEditingId(null);
     setName("");
+    setCode("");
     setDepartmentId(
       selectedDeptFilter !== "all"
         ? selectedDeptFilter
         : (departments[0]?.id ?? "")
     );
     setParentPositionId("");
+    setFunctionalParentId("");
+    setGrade("");
+    setWorkLocation("");
+    setNodeType("structural");
     setLevel("");
     setSortOrder("0");
     setPendingHolders([]);
@@ -266,8 +288,13 @@ export function PositionsManager({
   function startEdit(pos: PositionWithMeta) {
     setEditingId(pos.id);
     setName(pos.name);
+    setCode(pos.code ?? "");
     setDepartmentId(pos.department_id);
     setParentPositionId(pos.parent_position_id ?? "");
+    setFunctionalParentId(pos.functional_parent_id ?? "");
+    setGrade(pos.grade ?? "");
+    setWorkLocation(pos.work_location ?? "");
+    setNodeType(pos.node_type === "assistant" ? "assistant" : "structural");
     setLevel(pos.level !== null ? String(pos.level) : "");
     setSortOrder(String(pos.sort_order));
     setPendingHolders([]);
@@ -317,9 +344,14 @@ export function PositionsManager({
       if (editingId) {
         const result = await updatePositionAction({
           id: editingId,
+          code: code || null,
           name,
           departmentId,
           parentPositionId: parentPositionId || null,
+          functionalParentId: functionalParentId || null,
+          grade: grade || null,
+          workLocation: workLocation || null,
+          nodeType,
           level: level === "" ? null : Number(level),
           sortOrder: sortOrder === "" ? 0 : Number(sortOrder),
         });
@@ -337,9 +369,14 @@ export function PositionsManager({
         }
       } else {
         const result = await createPositionAction({
+          code: code || null,
           name,
           departmentId,
           parentPositionId: parentPositionId || null,
+          functionalParentId: functionalParentId || null,
+          grade: grade || null,
+          workLocation: workLocation || null,
+          nodeType,
           level: level === "" ? null : Number(level),
           sortOrder: sortOrder === "" ? 0 : Number(sortOrder),
           holderNames: pendingHolders,
@@ -643,10 +680,24 @@ export function PositionsManager({
                         )}
                       >
                         <TableCell className="px-5 py-3.5 align-top">
-                          <p className="text-[13px] font-semibold text-foreground">
-                            {pos.name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-[13px] font-semibold text-foreground">
+                              {pos.name}
+                            </p>
+                            {pos.code && (
+                              <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                                {pos.code}
+                              </span>
+                            )}
+                            {pos.node_type === "assistant" && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                Staf / Asisten
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {pos.grade ? `${pos.grade} · ` : ""}
+                            {pos.work_location ? `${pos.work_location} · ` : ""}
                             {pos.level !== null ? `Lv.${pos.level} · ` : ""}
                             Urutan {pos.sort_order} ·{" "}
                             {formatDateTimeId(pos.updated_at)}
@@ -662,6 +713,11 @@ export function PositionsManager({
                             <span className="font-medium text-brand-dark">
                               - (Root Bagan)
                             </span>
+                          )}
+                          {pos.functionalParentName && (
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              Koordinasi: {pos.functionalParentName}
+                            </p>
                           )}
                         </TableCell>
                         <TableCell className="px-5 py-3.5 align-top">
@@ -863,7 +919,7 @@ export function PositionsManager({
                   max={99}
                   value={level}
                   onChange={(e) => setLevel(e.target.value)}
-                  placeholder="mis. 1"
+                  placeholder="Otomatis dari hierarki"
                   disabled={isPending}
                   className="h-[38px]"
                 />
@@ -888,6 +944,132 @@ export function PositionsManager({
                 />
               </div>
             </div>
+
+            <details className="rounded-lg border border-border bg-background/60 px-3.5 py-2.5">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                Detail Korporat &amp; Koordinasi (Opsional)
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="pos-code"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Kode Jabatan
+                    </Label>
+                    <Input
+                      id="pos-code"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      placeholder="mis. MGR-OPS-01"
+                      maxLength={40}
+                      disabled={isPending}
+                      className="h-9 bg-card font-mono text-xs uppercase"
+                    />
+                    {fieldErrors.code?.[0] && (
+                      <p className="text-[11px] text-destructive">
+                        {fieldErrors.code[0]}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="pos-grade"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Grade / Golongan
+                    </Label>
+                    <Input
+                      id="pos-grade"
+                      value={grade}
+                      onChange={(e) => setGrade(e.target.value)}
+                      placeholder="mis. Grade 5 / Band B"
+                      maxLength={60}
+                      disabled={isPending}
+                      className="h-9 bg-card text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="pos-location"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Lokasi Kerja
+                    </Label>
+                    <Input
+                      id="pos-location"
+                      value={workLocation}
+                      onChange={(e) => setWorkLocation(e.target.value)}
+                      placeholder="Head Office / Site / Hybrid"
+                      maxLength={60}
+                      disabled={isPending}
+                      className="h-9 bg-card text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="pos-node-type"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Tipe Posisi di Bagan
+                    </Label>
+                    <select
+                      id="pos-node-type"
+                      value={nodeType}
+                      onChange={(e) =>
+                        setNodeType(
+                          e.target.value === "assistant"
+                            ? "assistant"
+                            : "structural"
+                        )
+                      }
+                      disabled={isPending}
+                      className="flex h-9 w-full rounded-md border border-input bg-card px-2.5 text-xs text-foreground outline-none focus:border-primary"
+                    >
+                      <option value="structural">Struktural (Standar)</option>
+                      <option value="assistant">Staf Khusus / Asisten</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="pos-func-parent-combobox"
+                    className="text-xs font-medium text-slate-700"
+                  >
+                    Atasan Koordinasi / Dotted Line (Opsional)
+                  </Label>
+                  <CreatableCombobox
+                    id="pos-func-parent-combobox"
+                    options={functionalParentOptions}
+                    value={functionalParentId}
+                    onChange={(val) => {
+                      setFunctionalParentId(val);
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        functionalParentId: [],
+                      }));
+                    }}
+                    placeholder="- (Tidak ada garis koordinasi)"
+                    searchPlaceholder="Cari jabatan koordinasi..."
+                    emptyText="Tidak ada jabatan tersedia."
+                    allowClear
+                    clearLabel="- (Tidak ada garis koordinasi)"
+                    allowCreate={false}
+                    disabled={isPending}
+                  />
+                  {fieldErrors.functionalParentId?.[0] && (
+                    <p className="text-[11px] text-destructive">
+                      {fieldErrors.functionalParentId[0]}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </details>
 
             {/* Pending Holders (only during Create mode) */}
             {!editingPosition && (

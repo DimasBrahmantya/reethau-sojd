@@ -35,39 +35,100 @@ const sortOrderSchema = z
     { message: "Urutan harus berupa angka 0 sampai 9999." }
   );
 
-export const createPositionSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Nama jabatan minimal 2 karakter.")
-    .max(150, "Nama jabatan maksimal 150 karakter."),
-  departmentId: z.string().uuid("Divisi wajib dipilih."),
-  parentPositionId: optionalUuidSchema,
-  level: optionalLevelSchema,
-  sortOrder: sortOrderSchema,
-  holderNames: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(2, "Nama pemegang minimal 2 karakter.")
-        .max(120, "Nama pemegang maksimal 120 karakter.")
-    )
-    .optional(),
-});
+const optionalCodeSchema = z
+  .string()
+  .trim()
+  .max(40, "Kode jabatan maksimal 40 karakter.")
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val.toUpperCase() : null))
+  .refine((val) => val === null || /^[A-Z0-9/_-]+$/.test(val), {
+    message: "Kode jabatan hanya boleh huruf, angka, '/', '-', atau '_'.",
+  });
 
-export const updatePositionSchema = z.object({
-  id: z.string().uuid("ID jabatan tidak valid."),
-  name: z
-    .string()
-    .trim()
-    .min(2, "Nama jabatan minimal 2 karakter.")
-    .max(150, "Nama jabatan maksimal 150 karakter."),
-  departmentId: z.string().uuid("Divisi wajib dipilih."),
-  parentPositionId: optionalUuidSchema,
-  level: optionalLevelSchema,
-  sortOrder: sortOrderSchema,
-});
+const optionalShortFieldSchema = z
+  .string()
+  .trim()
+  .max(60, "Maksimal 60 karakter.")
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val : null));
+
+const nodeTypeSchema = z
+  .enum(["structural", "assistant"])
+  .optional()
+  .default("structural");
+
+export const createPositionSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Nama jabatan minimal 2 karakter.")
+      .max(150, "Nama jabatan maksimal 150 karakter."),
+    code: optionalCodeSchema,
+    departmentId: z.string().uuid("Divisi wajib dipilih."),
+    parentPositionId: optionalUuidSchema,
+    functionalParentId: optionalUuidSchema,
+    grade: optionalShortFieldSchema,
+    workLocation: optionalShortFieldSchema,
+    nodeType: nodeTypeSchema,
+    level: optionalLevelSchema,
+    sortOrder: sortOrderSchema,
+    holderNames: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(2, "Nama pemegang minimal 2 karakter.")
+          .max(120, "Nama pemegang maksimal 120 karakter.")
+      )
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      !data.functionalParentId ||
+      data.functionalParentId !== data.parentPositionId,
+    {
+      message: "Atasan koordinasi tidak boleh sama dengan atasan langsung.",
+      path: ["functionalParentId"],
+    }
+  );
+
+export const updatePositionSchema = z
+  .object({
+    id: z.string().uuid("ID jabatan tidak valid."),
+    name: z
+      .string()
+      .trim()
+      .min(2, "Nama jabatan minimal 2 karakter.")
+      .max(150, "Nama jabatan maksimal 150 karakter."),
+    code: optionalCodeSchema,
+    departmentId: z.string().uuid("Divisi wajib dipilih."),
+    parentPositionId: optionalUuidSchema,
+    functionalParentId: optionalUuidSchema,
+    grade: optionalShortFieldSchema,
+    workLocation: optionalShortFieldSchema,
+    nodeType: nodeTypeSchema,
+    level: optionalLevelSchema,
+    sortOrder: sortOrderSchema,
+  })
+  .refine(
+    (data) => !data.functionalParentId || data.functionalParentId !== data.id,
+    {
+      message: "Jabatan tidak boleh berkoordinasi ke dirinya sendiri.",
+      path: ["functionalParentId"],
+    }
+  )
+  .refine(
+    (data) =>
+      !data.functionalParentId ||
+      data.functionalParentId !== data.parentPositionId,
+    {
+      message: "Atasan koordinasi tidak boleh sama dengan atasan langsung.",
+      path: ["functionalParentId"],
+    }
+  );
 
 export const deletePositionSchema = z.object({
   id: z.string().uuid("ID jabatan tidak valid."),

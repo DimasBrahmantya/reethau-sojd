@@ -34,6 +34,10 @@ export async function updateCompanySettingsAction(
         prepared_by: parsed.data.preparedBy,
         reviewed_by: parsed.data.reviewedBy,
         approved_by: parsed.data.approvedBy,
+        document_code_prefix: parsed.data.documentCodePrefix,
+        so_version: parsed.data.soVersion,
+        so_effective_date: parsed.data.soEffectiveDate,
+        standard_hse_clause: parsed.data.standardHseClause,
         updated_by: admin.id,
       })
       .eq("id", 1);

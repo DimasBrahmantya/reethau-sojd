@@ -22,6 +22,58 @@ const optionalDateSchema = z
     message: "Format tanggal berlaku tidak valid (YYYY-MM-DD).",
   });
 
+const optionalLongText = z
+  .string()
+  .trim()
+  .max(500, "Maksimal 500 karakter.")
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val : null));
+
+const performanceIndicatorInputSchema = z.union([
+  z.string().trim().transform((val) => ({ indicator: val, metric: null as string | null })),
+  z.object({
+    indicator: z.string().trim(),
+    metric: z
+      .string()
+      .trim()
+      .max(120, "Satuan/metrik maksimal 120 karakter.")
+      .optional()
+      .nullable()
+      .transform((val) => (val && val.length > 0 ? val : null)),
+  }),
+]);
+
+const performanceIndicatorsSchema = z
+  .array(performanceIndicatorInputSchema)
+  .optional()
+  .nullable()
+  .transform((items) => {
+    if (!items) return null;
+    const cleaned = items.filter((item) => item.indicator.length > 0);
+    return cleaned.length > 0 ? cleaned : null;
+  });
+
+const competenciesSchema = z
+  .object({
+    core: cleanedStringArray.optional().default([]),
+    managerial: cleanedStringArray.optional().default([]),
+    technical: cleanedStringArray.optional().default([]),
+  })
+  .optional()
+  .nullable()
+  .transform((val) => {
+    if (!val) return null;
+    if (
+      val.core.length === 0 &&
+      val.managerial.length === 0 &&
+      val.technical.length === 0
+    ) {
+      return null;
+    }
+    return val;
+  });
+
 const jobDescriptionPayloadSchema = z.object({
   jobPurpose: z
     .string()
@@ -34,19 +86,23 @@ const jobDescriptionPayloadSchema = z.object({
   authorities: cleanedStringArray.refine((arr) => arr.length > 0, {
     message: "Minimal satu wewenang harus diisi.",
   }),
+  jobDimensions: cleanedStringArray
+    .optional()
+    .nullable()
+    .transform((arr) => (arr && arr.length > 0 ? arr : null)),
   qualifications: cleanedStringArray.refine((arr) => arr.length > 0, {
     message: "Minimal satu kualifikasi jabatan harus diisi.",
   }),
+  competencies: competenciesSchema,
   workRelationships: z.object({
     internal: cleanedStringArray,
     external: cleanedStringArray,
   }),
-  performanceIndicators: cleanedStringArray
-    .optional()
-    .nullable()
-    .transform((arr) => (arr && arr.length > 0 ? arr : null)),
+  performanceIndicators: performanceIndicatorsSchema,
   documentCode: optionalShortText,
   effectiveDate: optionalDateSchema,
+  nextReviewDate: optionalDateSchema,
+  changeSummary: optionalLongText,
 });
 
 export const createJobDescriptionDraftSchema =

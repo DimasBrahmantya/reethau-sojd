@@ -53,6 +53,7 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -96,6 +97,7 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
 
   function resetForm() {
     setEditingId(null);
+    setCode("");
     setName("");
     setDescription("");
     setFieldErrors({});
@@ -118,6 +120,7 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
 
   function startEdit(dept: DepartmentWithMeta) {
     setEditingId(dept.id);
+    setCode(dept.code ?? "");
     setName(dept.name);
     setDescription(dept.description ?? "");
     setFieldErrors({});
@@ -145,10 +148,12 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
       const result = editingId
         ? await updateDepartmentAction({
             id: editingId,
+            code: code || null,
             name,
             description,
           })
         : await createDepartmentAction({
+            code: code || null,
             name,
             description,
           });
@@ -313,9 +318,16 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
                         )}
                       >
                         <TableCell className="px-5 py-3.5 align-top">
-                          <p className="text-sm font-semibold text-foreground">
-                            {dept.name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-foreground">
+                              {dept.name}
+                            </p>
+                            {dept.code && (
+                              <span className="inline-flex items-center rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                                {dept.code}
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
                             Diperbarui {formatDateTimeId(dept.updated_at)}
                             {dept.updatedByName
@@ -420,6 +432,33 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
               {fieldErrors.name?.[0] && (
                 <p className="text-xs text-destructive">
                   {fieldErrors.name[0]}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label
+                htmlFor="dept-code"
+                className="text-[13px] font-medium text-slate-700"
+              >
+                Kode Divisi (Opsional)
+              </Label>
+              <Input
+                id="dept-code"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase());
+                  setFormError(null);
+                  setFieldErrors((prev) => ({ ...prev, code: [] }));
+                }}
+                placeholder="mis. DIR, HRD, OPS (dipakai untuk penomoran dokumen otomatis)"
+                maxLength={20}
+                disabled={isPending}
+                className="h-9 font-mono uppercase"
+              />
+              {fieldErrors.code?.[0] && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.code[0]}
                 </p>
               )}
             </div>

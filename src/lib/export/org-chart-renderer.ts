@@ -9,6 +9,7 @@ import type {
 } from "@/lib/org-chart/types";
 import {
   buildOrgChartSvgFromTree,
+  selectJdOrgChartPositions,
   type OrgChartSvgOptions,
 } from "./org-chart-svg";
 import type { RenderedChartImage } from "./types";
@@ -120,5 +121,51 @@ export function renderOrgChartImages(
   return {
     overview,
     branchCharts,
+  };
+}
+
+/**
+ * Renders the structural context org chart for a specific Job Description:
+ * shows ALL positions (when <= 20 nodes) or full ancestor chain + all peers + all direct reports
+ * with the target position highlighted, rendered at high DPI for crisp readability.
+ */
+export function renderMiniPositionChart(
+  positionId: string,
+  allPositions: OrgChartPositionItem[],
+  departments: OrgChartDepartmentItem[],
+  options: Omit<OrgChartSvgOptions, "rankdir" | "highlightPositionId">
+): RenderedChartImage | null {
+  const target = allPositions.find((p) => p.positionId === positionId);
+  if (!target) return null;
+
+  const subset = selectJdOrgChartPositions(positionId, allPositions);
+  if (subset.length < 2) return null;
+
+  const miniTree = buildOrgChartTree(subset, departments);
+  const miniSvg = buildOrgChartSvgFromTree(miniTree, {
+    ...options,
+    rankdir: "TB",
+    compact: true,
+    highlightPositionId: target.positionId,
+  });
+
+  const targetWidth = Math.min(Math.max(Math.round(miniSvg.width * 2), 900), 2200);
+  const resvg = new Resvg(miniSvg.svg, {
+    fitTo: { mode: "width", value: targetWidth },
+    background: "#FFFFFF",
+    font: {
+      loadSystemFonts: true,
+      defaultFontFamily: "Segoe UI",
+      sansSerifFamily: "Arial",
+    },
+  });
+  const pngData = resvg.render();
+
+  return {
+    pngBuffer: Buffer.from(pngData.asPng()),
+    svg: miniSvg.svg,
+    width: pngData.width,
+    height: pngData.height,
+    title: `Posisi dalam Struktur: ${target.positionName}`,
   };
 }

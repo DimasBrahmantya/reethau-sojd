@@ -11,6 +11,8 @@ import type { ExportBranding, ExportRankdir } from "./types";
 export interface OrgChartSvgOptions {
   showHolders: boolean;
   rankdir: ExportRankdir;
+  highlightPositionId?: string;
+  compact?: boolean;
   branding: Pick<
     ExportBranding,
     | "primaryColor"
@@ -19,6 +21,64 @@ export interface OrgChartSvgOptions {
     | "secondaryColor"
     | "accentColor"
   >;
+}
+
+/**
+ * Selects the positions to display in the Job Description structural context chart.
+ * - Shows ALL positions when the org chart has <= 20 positions so nothing is omitted.
+ * - For very large org charts (> 20 positions), shows the full ancestor chain + target +
+ *   all peers + all direct reports so every related position remains visible and readable.
+ */
+export function selectJdOrgChartPositions(
+  positionId: string,
+  allPositions: OrgChartPositionItem[]
+): OrgChartPositionItem[] {
+  if (allPositions.length < 2) return [];
+  const target = allPositions.find((p) => p.positionId === positionId);
+  if (!target) return [];
+
+  if (allPositions.length <= 20) {
+    return allPositions;
+  }
+
+  const byId = new Map(allPositions.map((p) => [p.positionId, p]));
+  const includedIds = new Set<string>([target.positionId]);
+
+  // Include ancestor chain up to root
+  let curParentId = target.parentPositionId;
+  while (curParentId && !includedIds.has(curParentId)) {
+    const parent = byId.get(curParentId);
+    if (!parent) break;
+    includedIds.add(parent.positionId);
+    curParentId = parent.parentPositionId;
+  }
+
+  // Include all peers (same direct manager) and all direct reports
+  for (const pos of allPositions) {
+    if (
+      target.parentPositionId &&
+      pos.parentPositionId === target.parentPositionId
+    ) {
+      includedIds.add(pos.positionId);
+    }
+    if (pos.parentPositionId === target.positionId) {
+      includedIds.add(pos.positionId);
+    }
+  }
+
+  return allPositions
+    .filter((p) => includedIds.has(p.positionId))
+    .map((p) => ({
+      ...p,
+      parentPositionId:
+        p.parentPositionId && includedIds.has(p.parentPositionId)
+          ? p.parentPositionId
+          : null,
+      functionalParentId:
+        p.functionalParentId && includedIds.has(p.functionalParentId)
+          ? p.functionalParentId
+          : null,
+    }));
 }
 
 export interface OrgChartSvgResult {
@@ -120,14 +180,14 @@ export function buildOrgChartSvgFromTree(
   treeResult: OrgChartBuildResult,
   options: OrgChartSvgOptions
 ): OrgChartSvgResult {
-  const { showHolders, rankdir, branding } = options;
+  const { showHolders, rankdir, highlightPositionId, compact, branding } = options;
 
   const layout = computeOrgChartLayout(treeResult, {
     rankdir,
-    nodesep: 34,
-    ranksep: 60,
-    marginx: 28,
-    marginy: 28,
+    nodesep: compact ? 22 : 34,
+    ranksep: compact ? 44 : 60,
+    marginx: compact ? 18 : 28,
+    marginy: compact ? 20 : 28,
   });
 
   if (layout.nodes.length === 0) {
@@ -160,38 +220,76 @@ export function buildOrgChartSvgFromTree(
     );
   }
 
+  // Overlay functional coordination (dotted line) edges without distorting dagre tree layout
+  for (const pNode of layout.nodes) {
+    const funcParentId = pNode.node.item.functionalParentId;
+    if (!funcParentId) continue;
+    const source = nodeMap.get(funcParentId);
+    if (!source) continue;
+    const sx = source.x + source.width / 2;
+    const sy = source.y + source.height;
+    const tx = pNode.x + pNode.width / 2;
+    const ty = pNode.y;
+    const ctrlY = Math.round((sy + ty) / 2);
+    edgeElements.push(
+      `    <path d="M ${sx} ${sy} C ${sx} ${ctrlY}, ${tx} ${ctrlY}, ${tx} ${ty - 4}" fill="none" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#org-arrow-func)" />`
+    );
+  }
+
   const nodeElements: string[] = [];
   for (const pNode of layout.nodes) {
     const { x, y, width: w, height: h, node } = pNode;
     const { item, depth } = node;
     const isRoot = depth === 0;
     const isLevel2 = depth === 1;
+    const isHighlighted = Boolean(
+      highlightPositionId && item.positionId === highlightPositionId
+    );
+    const isAssistant = item.nodeType === "assistant";
     const showVacantState = showHolders && item.isVacant;
 
-    const fill = isRoot
-      ? "#F2FAF5"
-      : showVacantState
-        ? "#FFFBEB"
-        : "#FFFFFF";
-    const stroke = isRoot
+    const fill = isHighlighted
+      ? branding.primarySoftColor
+      : isRoot
+        ? "#F2FAF5"
+        : isAssistant
+          ? "#F0F9FF"
+          : showVacantState
+            ? "#FFFBEB"
+            : "#FFFFFF";
+    const stroke = isHighlighted
       ? branding.primaryDarkColor
-      : showVacantState
-        ? "#F59E0B"
-        : isLevel2
-          ? branding.primaryColor
-          : "#CBD5E1";
-    const strokeWidth = isRoot || isLevel2 ? 1.5 : 1.25;
+      : isRoot
+        ? branding.primaryDarkColor
+        : isAssistant
+          ? "#0284C7"
+          : showVacantState
+            ? "#F59E0B"
+            : isLevel2
+              ? branding.primaryColor
+              : "#CBD5E1";
+    const strokeWidth = isHighlighted ? 2.5 : isRoot || isLevel2 ? 1.5 : 1.25;
+    const strokeDashAttr =
+      isAssistant && !isHighlighted ? ` stroke-dasharray="4 3"` : "";
 
-    const topBarColor = isRoot
-      ? branding.primaryDarkColor
-      : showVacantState
-        ? "#D97706"
-        : isLevel2
-          ? branding.secondaryColor
-          : branding.accentColor;
+    const topBarColor = isHighlighted
+      ? branding.primaryColor
+      : isRoot
+        ? branding.primaryDarkColor
+        : isAssistant
+          ? "#0284C7"
+          : showVacantState
+            ? "#D97706"
+            : isLevel2
+              ? branding.secondaryColor
+              : branding.accentColor;
 
     const deptLabel = (item.departmentName ?? "Tanpa Divisi").toUpperCase();
-    const deptColor = showVacantState ? "#92400E" : branding.primaryColor;
+    const deptColor = isAssistant
+      ? "#0369A1"
+      : showVacantState
+        ? "#92400E"
+        : branding.primaryColor;
 
     const titleLines = wrapTextLines(
       item.positionName,
@@ -214,7 +312,7 @@ export function buildOrgChartSvgFromTree(
 
     // Card rectangle
     parts.push(
-      `    <rect x="0" y="0" width="${w}" height="${h}" rx="8" ry="8" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" />`
+      `    <rect x="0" y="0" width="${w}" height="${h}" rx="8" ry="8" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${strokeDashAttr} />`
     );
 
     // Top accent bar (clipped cleanly via top rounded path)
@@ -224,10 +322,27 @@ export function buildOrgChartSvgFromTree(
 
     // Department label
     const deptText =
-      deptLabel.length > 30 ? `${deptLabel.slice(0, 29)}…` : deptLabel;
+      deptLabel.length > 26 ? `${deptLabel.slice(0, 25)}…` : deptLabel;
     parts.push(
       `    <text x="12" y="22" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.4" fill="${deptColor}">${escapeXml(deptText)}</text>`
     );
+
+    // Multi-holder count badge or Assistant badge on top-right
+    if (isAssistant) {
+      parts.push(
+        `    <rect x="${w - 58}" y="11" width="48" height="14" rx="4" ry="4" fill="#E0F2FE" />`
+      );
+      parts.push(
+        `    <text x="${w - 34}" y="21" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="8" font-weight="700" fill="#0369A1">ASISTEN</text>`
+      );
+    } else if (showHolders && item.holderNames.length > 1) {
+      parts.push(
+        `    <rect x="${w - 30}" y="11" width="20" height="14" rx="7" ry="7" fill="${branding.primarySoftColor}" />`
+      );
+      parts.push(
+        `    <text x="${w - 20}" y="21" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" fill="${branding.primaryDarkColor}">${item.holderNames.length}</text>`
+      );
+    }
 
     // Position name (1 or 2 lines)
     let cursorY = 39;
@@ -276,10 +391,13 @@ export function buildOrgChartSvgFromTree(
     nodeElements.push(parts.join("\n"));
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">
   <defs>
     <marker id="org-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
+    </marker>
+    <marker id="org-arrow-func" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7" />
     </marker>
   </defs>
   <rect width="100%" height="100%" fill="#FFFFFF" />
