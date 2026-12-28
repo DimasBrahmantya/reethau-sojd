@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { Download, FileText, GitFork, Users } from "lucide-react";
+import { Download, FileText, GitFork } from "lucide-react";
 import { requireSession } from "@/lib/auth/guard";
 import { createClient } from "@/lib/supabase/server";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
-import { Button } from "@/components/ui/button";
 
 export default async function DashboardPage() {
   const user = await requireSession();
@@ -96,16 +95,6 @@ export default async function DashboardPage() {
       <PageTopbar
         title="Dashboard"
         subtitle={`Ringkasan Struktur Organisasi & Job Description ${BRANDING_DEFAULTS.companyName}`}
-        actions={
-          isAdmin ? (
-            <Button asChild size="sm" className="h-9 px-4">
-              <Link href="/users">
-                <Users className="mr-1.5 h-4 w-4" />
-                Kelola User &amp; Role
-              </Link>
-            </Button>
-          ) : undefined
-        }
       />
 
       <div className="mx-auto w-full max-w-[1188px] space-y-6 px-6 py-7 xl:px-8">

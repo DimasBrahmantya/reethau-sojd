@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -10,6 +11,8 @@ import {
   GitFork,
   LayoutDashboard,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Users,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
@@ -17,6 +20,39 @@ import { ReethauLogo } from "@/components/brand/reethau-logo";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 import { cn } from "@/lib/utils/cn";
 import type { AuthenticatedUser } from "@/types/domain";
+
+const SIDEBAR_STORAGE_KEY = "sojd_sidebar_collapsed";
+const SIDEBAR_EVENT = "sojd-sidebar-change";
+
+function subscribeSidebarState(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(SIDEBAR_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(SIDEBAR_EVENT, callback);
+  };
+}
+
+function getSidebarSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarServerSnapshot(): boolean {
+  return false;
+}
+
+function toggleSidebarCollapsed(current: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, current ? "0" : "1");
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface DashboardShellProps {
   user: AuthenticatedUser;
@@ -41,6 +77,11 @@ function getInitials(name: string): string {
 export function DashboardShell({ user, children }: DashboardShellProps) {
   const pathname = usePathname();
   const isAdmin = user.role === "admin";
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarState,
+    getSidebarSnapshot,
+    getSidebarServerSnapshot
+  );
 
   const mainNavItems: NavItem[] = isAdmin
     ? [
@@ -94,15 +135,18 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       <Link
         key={item.href}
         href={item.href}
+        title={collapsed ? item.label : undefined}
+        aria-label={collapsed ? item.label : undefined}
         className={cn(
-          "flex h-10 items-center gap-2.5 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors",
+          "flex h-10 items-center rounded-lg text-sm font-medium whitespace-nowrap transition-colors",
+          collapsed ? "justify-center px-0" : "gap-2.5 px-3.5",
           isActive
             ? "border border-brand-accent/40 bg-primary text-white"
             : "text-brand-soft hover:bg-white/8 hover:text-white"
         )}
       >
         <Icon className="h-4 w-4 shrink-0" />
-        <span className="truncate">{item.label}</span>
+        {!collapsed && <span className="truncate">{item.label}</span>}
       </Link>
     );
   }
@@ -141,42 +185,95 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background xl:flex-row">
-      {/* Desktop Sidebar — 248px #004D2B per docs/design.md §3.1 */}
-      <aside className="hidden w-[248px] shrink-0 flex-col border-r border-brand-darker bg-brand-dark text-white xl:sticky xl:top-0 xl:flex xl:h-screen">
-        {/* Brand Lockup — 70px aligned with Topbar, transparent logo directly on #004D2B */}
-        <Link
-          href="/"
-          className="flex h-[70px] items-center gap-3 px-5 transition-opacity hover:opacity-95"
+      {/* Desktop Sidebar — collapsible 248px / 72px #004D2B */}
+      <aside
+        className={cn(
+          "hidden shrink-0 flex-col border-r border-brand-darker bg-brand-dark text-white transition-[width] duration-200 ease-out xl:sticky xl:top-0 xl:flex xl:h-screen",
+          collapsed ? "w-[72px]" : "w-[248px]"
+        )}
+      >
+        {/* Brand Lockup + Collapse Toggle */}
+        <div
+          className={cn(
+            "flex h-[70px] items-center",
+            collapsed ? "justify-center px-2" : "justify-between gap-2 px-4"
+          )}
         >
-          <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center">
-            <ReethauLogo className="h-[38px] w-[33px]" />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold leading-tight text-white">
-              {BRANDING_DEFAULTS.companyName}
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-brand-muted">
-              {BRANDING_DEFAULTS.appSubtitle}
-            </p>
-          </div>
-        </Link>
+          <Link
+            href="/"
+            title={BRANDING_DEFAULTS.companyName}
+            className={cn(
+              "flex min-w-0 items-center transition-opacity hover:opacity-95",
+              collapsed ? "justify-center" : "gap-2.5 pl-1"
+            )}
+          >
+            <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center">
+              <ReethauLogo className="h-[34px] w-[30px]" />
+            </div>
+            {!collapsed && (
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold leading-tight text-white">
+                  {BRANDING_DEFAULTS.companyName}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-brand-muted">
+                  {BRANDING_DEFAULTS.appSubtitle}
+                </p>
+              </div>
+            )}
+          </Link>
+
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => toggleSidebarCollapsed(collapsed)}
+              title="Ciutkan sidebar"
+              aria-label="Ciutkan sidebar"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
+        </div>
 
         <div className="h-px w-full bg-white/13" />
 
         {/* Navigation Groups */}
-        <nav className="flex flex-1 flex-col overflow-y-auto px-4 py-4">
-          <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-            MENU UTAMA
-          </p>
+        <nav
+          className={cn(
+            "flex flex-1 flex-col overflow-y-auto py-4",
+            collapsed ? "px-2.5" : "px-4"
+          )}
+        >
+          {collapsed && (
+            <button
+              type="button"
+              onClick={() => toggleSidebarCollapsed(collapsed)}
+              title="Perluas sidebar"
+              aria-label="Perluas sidebar"
+              className="mb-3 flex h-9 w-full cursor-pointer items-center justify-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+
+          {!collapsed && (
+            <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+              MENU UTAMA
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             {mainNavItems.map(renderSidebarItem)}
           </div>
 
           {adminNavItems.length > 0 && (
             <>
-              <p className="mt-6 px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-                ADMINISTRASI
-              </p>
+              {collapsed ? (
+                <div className="my-3 h-px bg-white/12" />
+              ) : (
+                <p className="mt-6 px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+                  ADMINISTRASI
+                </p>
+              )}
               <div className="flex flex-col gap-1.5">
                 {adminNavItems.map(renderSidebarItem)}
               </div>
@@ -186,23 +283,35 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
 
         {/* User Footer — Calm, compact corporate profile bar */}
         <div className="border-t border-white/10 p-3">
-          <div className="flex items-center gap-1.5">
+          <div
+            className={cn(
+              "flex items-center",
+              collapsed ? "flex-col gap-2" : "gap-1.5"
+            )}
+          >
             <Link
               href="/profile"
-              title="Buka profil akun"
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-white/8"
+              title={`${user.fullName} — Buka profil akun`}
+              className={cn(
+                "flex items-center rounded-lg transition-colors hover:bg-white/8",
+                collapsed
+                  ? "h-9 w-9 justify-center"
+                  : "min-w-0 flex-1 gap-2.5 px-2 py-2"
+              )}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/14 text-xs font-semibold tracking-wide text-white ring-1 ring-white/15">
                 {initials}
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium leading-tight text-white">
-                  {user.fullName}
-                </p>
-                <p className="mt-0.5 truncate text-[11px] font-normal text-white/60">
-                  {isAdmin ? "Administrator" : "Pengguna"}
-                </p>
-              </div>
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium leading-tight text-white">
+                    {user.fullName}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-normal text-white/60">
+                    {isAdmin ? "Administrator" : "Pengguna"}
+                  </p>
+                </div>
+              )}
             </Link>
 
             <form action={logoutAction} className="shrink-0">
