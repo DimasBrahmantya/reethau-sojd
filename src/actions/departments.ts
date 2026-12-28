@@ -18,6 +18,7 @@ function revalidateMasterPaths() {
   revalidatePath("/");
   revalidatePath("/departments");
   revalidatePath("/positions");
+  revalidatePath("/org-chart");
   revalidatePath("/job-descriptions");
 }
 

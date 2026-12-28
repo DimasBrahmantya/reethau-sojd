@@ -64,9 +64,9 @@ export default async function DashboardPage() {
       description:
         "Lihat hierarki otomatis, zoom, pan, dan klik kotak jabatan untuk membuka Job Description.",
       linkText: "Buka Bagan SO",
-      href: null as string | null,
+      href: "/org-chart",
       icon: GitFork,
-      comingSoon: true,
+      comingSoon: false,
     },
     {
       title: isAdmin ? "Kelola Job Description" : "Lihat Job Description Aktif",

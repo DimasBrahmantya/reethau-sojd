@@ -96,9 +96,21 @@ export const deleteEmployeeSchema = z.object({
   id: z.string().uuid("ID pemegang jabatan tidak valid."),
 });
 
+export const reparentPositionSchema = z.object({
+  id: z.string().uuid("ID jabatan tidak valid."),
+  parentPositionId: optionalUuidSchema,
+});
+
+export const swapPositionOrderSchema = z.object({
+  sourceId: z.string().uuid("ID jabatan sumber tidak valid."),
+  targetId: z.string().uuid("ID jabatan tujuan tidak valid."),
+});
+
 export type CreatePositionInput = z.input<typeof createPositionSchema>;
 export type UpdatePositionInput = z.input<typeof updatePositionSchema>;
 export type DeletePositionInput = z.input<typeof deletePositionSchema>;
 export type CreateEmployeeInput = z.input<typeof createEmployeeSchema>;
 export type UpdateEmployeeInput = z.input<typeof updateEmployeeSchema>;
 export type DeleteEmployeeInput = z.input<typeof deleteEmployeeSchema>;
+export type ReparentPositionInput = z.input<typeof reparentPositionSchema>;
+export type SwapPositionOrderInput = z.input<typeof swapPositionOrderSchema>;

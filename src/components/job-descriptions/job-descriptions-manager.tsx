@@ -41,6 +41,7 @@ import { formatDateId, formatDateTimeId } from "@/lib/utils/format";
 interface JobDescriptionsManagerProps {
   bundles: PositionJdBundle[];
   isAdmin: boolean;
+  initialPositionId?: string;
 }
 
 function StatusPill({
@@ -74,11 +75,18 @@ function StatusPill({
 export function JobDescriptionsManager({
   bundles,
   isAdmin,
+  initialPositionId,
 }: JobDescriptionsManagerProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedPositionId, setSelectedPositionId] = useState<string>(
-    bundles[0]?.positionId ?? ""
-  );
+  const [selectedPositionId, setSelectedPositionId] = useState<string>(() => {
+    if (
+      initialPositionId &&
+      bundles.some((b) => b.positionId === initialPositionId)
+    ) {
+      return initialPositionId;
+    }
+    return bundles[0]?.positionId ?? "";
+  });
   const [activeTab, setActiveTab] = useState<"detail" | "history">("detail");
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(
     null

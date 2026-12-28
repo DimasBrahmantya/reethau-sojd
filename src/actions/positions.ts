@@ -7,9 +7,13 @@ import { mapPostgresError } from "@/lib/utils/postgres-errors";
 import {
   createPositionSchema,
   deletePositionSchema,
+  reparentPositionSchema,
+  swapPositionOrderSchema,
   updatePositionSchema,
   type CreatePositionInput,
   type DeletePositionInput,
+  type ReparentPositionInput,
+  type SwapPositionOrderInput,
   type UpdatePositionInput,
 } from "@/lib/validators/positions";
 import type { ActionResult } from "@/types/action";
@@ -18,6 +22,7 @@ function revalidateMasterPaths() {
   revalidatePath("/");
   revalidatePath("/departments");
   revalidatePath("/positions");
+  revalidatePath("/org-chart");
   revalidatePath("/job-descriptions");
 }
 
@@ -316,5 +321,188 @@ export async function deletePositionAction(
       return { success: false, error: err.message };
     }
     return { success: false, error: "Terjadi kesalahan saat menghapus jabatan." };
+  }
+}
+
+export async function reparentPositionAction(
+  input: ReparentPositionInput
+): Promise<ActionResult<{ id: string; parentPositionId: string | null }>> {
+  try {
+    const admin = await requireAdmin();
+    const parsed = reparentPositionSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: "Data perubahan atasan tidak valid.",
+      };
+    }
+
+    if (parsed.data.parentPositionId === parsed.data.id) {
+      return {
+        success: false,
+        error: "Jabatan tidak dapat menjadi atasan langsung bagi dirinya sendiri.",
+      };
+    }
+
+    if (await wouldCreateCycle(parsed.data.id, parsed.data.parentPositionId)) {
+      return {
+        success: false,
+        error:
+          "Perubahan atasan ditolak karena membentuk siklus hierarki pada struktur organisasi.",
+      };
+    }
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("positions")
+      .update({
+        parent_position_id: parsed.data.parentPositionId,
+        updated_by: admin.id,
+      })
+      .eq("id", parsed.data.id)
+      .select("id, name, parent_position_id")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: mapPostgresError(error, "Gagal memperbarui relasi atasan jabatan."),
+      };
+    }
+
+    revalidateMasterPaths();
+    return {
+      success: true,
+      message: `Atasan untuk jabatan "${data.name}" berhasil diperbarui.`,
+      data: {
+        id: data.id,
+        parentPositionId: data.parent_position_id,
+      },
+    };
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return { success: false, error: err.message };
+    }
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat memperbarui hierarki jabatan.",
+    };
+  }
+}
+
+export async function swapPositionOrderAction(
+  input: SwapPositionOrderInput
+): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    const parsed = swapPositionOrderSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: "Data pertukaran urutan jabatan tidak valid.",
+      };
+    }
+
+    if (parsed.data.sourceId === parsed.data.targetId) {
+      return {
+        success: false,
+        error: "Pilih dua jabatan berbeda untuk ditukar urutannya.",
+      };
+    }
+
+    const supabase = await createClient();
+    const { data: pair, error: fetchError } = await supabase
+      .from("positions")
+      .select("id, name, parent_position_id, sort_order")
+      .in("id", [parsed.data.sourceId, parsed.data.targetId]);
+
+    if (fetchError || !pair || pair.length !== 2) {
+      return {
+        success: false,
+        error: "Salah satu jabatan tidak ditemukan.",
+      };
+    }
+
+    const source = pair.find((p) => p.id === parsed.data.sourceId);
+    const target = pair.find((p) => p.id === parsed.data.targetId);
+
+    if (!source || !target) {
+      return {
+        success: false,
+        error: "Data jabatan tidak lengkap.",
+      };
+    }
+
+    if (source.parent_position_id !== target.parent_position_id) {
+      return {
+        success: false,
+        error:
+          "Pertukaran urutan hanya dapat dilakukan antara jabatan sejajar (atasan langsung yang sama).",
+      };
+    }
+
+    // Fetch all siblings to ensure clean distinct sort_order values when swapping
+    const siblingsQuery = supabase
+      .from("positions")
+      .select("id, name, sort_order")
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true });
+
+    const { data: siblings, error: sibError } =
+      source.parent_position_id === null
+        ? await siblingsQuery.is("parent_position_id", null)
+        : await siblingsQuery.eq("parent_position_id", source.parent_position_id);
+
+    if (sibError || !siblings) {
+      return {
+        success: false,
+        error: "Gagal memuat daftar jabatan sejajar.",
+      };
+    }
+
+    const ordered = [...siblings];
+    const sourceIdx = ordered.findIndex((s) => s.id === source.id);
+    const targetIdx = ordered.findIndex((s) => s.id === target.id);
+
+    if (sourceIdx === -1 || targetIdx === -1) {
+      return {
+        success: false,
+        error: "Urutan jabatan tidak dapat disinkronkan.",
+      };
+    }
+
+    const temp = ordered[sourceIdx];
+    ordered[sourceIdx] = ordered[targetIdx];
+    ordered[targetIdx] = temp;
+
+    const updates = ordered.map((item, idx) =>
+      supabase
+        .from("positions")
+        .update({ sort_order: (idx + 1) * 10, updated_by: admin.id })
+        .eq("id", item.id)
+    );
+
+    const results = await Promise.all(updates);
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        success: false,
+        error: mapPostgresError(failed.error, "Gagal menyimpan urutan baru."),
+      };
+    }
+
+    revalidateMasterPaths();
+    return {
+      success: true,
+      message: `Urutan "${source.name}" dan "${target.name}" berhasil ditukar.`,
+    };
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return { success: false, error: err.message };
+    }
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat menukar urutan jabatan.",
+    };
   }
 }

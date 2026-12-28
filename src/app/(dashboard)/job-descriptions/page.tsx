@@ -3,7 +3,11 @@ import { AuthError, requireSession } from "@/lib/auth/guard";
 import { getJobDescriptionsPageData } from "@/lib/queries/job-descriptions";
 import { JobDescriptionsManager } from "@/components/job-descriptions/job-descriptions-manager";
 
-export default async function JobDescriptionsPage() {
+export default async function JobDescriptionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ positionId?: string }>;
+}) {
   let user;
   try {
     user = await requireSession();
@@ -14,12 +18,16 @@ export default async function JobDescriptionsPage() {
     redirect("/");
   }
 
-  const bundles = await getJobDescriptionsPageData(user.role);
+  const [{ positionId }, bundles] = await Promise.all([
+    searchParams,
+    getJobDescriptionsPageData(user.role),
+  ]);
 
   return (
     <JobDescriptionsManager
       bundles={bundles}
       isAdmin={user.role === "admin"}
+      initialPositionId={positionId}
     />
   );
 }

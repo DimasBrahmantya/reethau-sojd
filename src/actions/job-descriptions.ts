@@ -17,6 +17,7 @@ import type { ActionResult } from "@/types/action";
 function revalidateJdPaths() {
   revalidatePath("/");
   revalidatePath("/positions");
+  revalidatePath("/org-chart");
   revalidatePath("/job-descriptions");
 }
 
