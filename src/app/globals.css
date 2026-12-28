@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Reethau Design System Tokens — Single Source of Truth: docs/design.md
+ * (extracted from prototype-so-jd-reethau.figcraft).
+ * Update --brand-primary here to adjust primary brand color globally.
+ */
+:root {
+  --brand-primary: #007643;
+  --brand-primary-dark: #004D2B;
+  --brand-primary-darker: #003B21;
+  --brand-primary-soft: #E6F4EC;
+  --brand-primary-text: #005C34;
+  --brand-primary-muted: #A8DFB5;
+  --brand-surface-tint: #F2FAF5;
+  --brand-secondary: #46AC6A;
+  --brand-accent: #62B54E;
+  --brand-primary-foreground: #FFFFFF;
+
+  --status-warning: #D97706;
+  --status-warning-soft: #FEF3C7;
+  --status-warning-surface: #FFFBEB;
+  --status-warning-border: #F59E0B;
+  --status-warning-foreground: #92400E;
+  --status-danger: #DC2626;
+  --status-danger-soft: #FEF2F2;
+  --status-danger-circle: #FEE2E2;
+  --status-danger-border: #FECACA;
+  --status-danger-title: #991B1B;
+
+  --radius: 0.625rem;
+  --background: #F8FAFC;
+  --foreground: #0F172A;
+  --card: #FFFFFF;
+  --card-foreground: #0F172A;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F172A;
+  --primary: var(--brand-primary);
+  --primary-foreground: var(--brand-primary-foreground);
+  --secondary: #F1F5F9;
+  --secondary-foreground: #334155;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: var(--brand-primary-soft);
+  --accent-foreground: #005C34;
+  --destructive: var(--status-danger);
+  --destructive-foreground: #FFFFFF;
+  --border: #E2E8F0;
+  --input: #CBD5E1;
+  --ring: var(--brand-primary);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand-dark: var(--brand-primary-dark);
+  --color-brand-darker: var(--brand-primary-darker);
+  --color-brand-soft: var(--brand-primary-soft);
+  --color-brand-text: var(--brand-primary-text);
+  --color-brand-muted: var(--brand-primary-muted);
+  --color-brand-tint: var(--brand-surface-tint);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-accent: var(--brand-accent);
+  --color-warning: var(--status-warning);
+  --color-warning-soft: var(--status-warning-soft);
+  --color-warning-surface: var(--status-warning-surface);
+  --color-warning-border: var(--status-warning-border);
+  --color-warning-foreground: var(--status-warning-foreground);
+  --color-danger-soft: var(--status-danger-soft);
+  --color-danger-circle: var(--status-danger-circle);
+  --color-danger-border: var(--status-danger-border);
+  --color-danger-title: var(--status-danger-title);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}

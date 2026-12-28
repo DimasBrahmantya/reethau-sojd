@@ -1,0 +1,54 @@
+import type {
+  CompanySettingsRow,
+  DepartmentRow,
+  EmployeeRow,
+  JobDescriptionRow,
+  PositionRow,
+  UserRole,
+} from "@/types/database";
+
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export interface PositionWithRelations extends PositionRow {
+  department: Pick<DepartmentRow, "id" | "name">;
+  parent_position: Pick<PositionRow, "id" | "name"> | null;
+  employees: Pick<EmployeeRow, "id" | "full_name">[];
+}
+
+export interface OrgChartNodeData {
+  positionId: string;
+  positionName: string;
+  departmentId: string;
+  departmentName: string;
+  parentPositionId: string | null;
+  level: number | null;
+  sortOrder: number;
+  /** Always displays employee names, or ["Kosong"] when vacant. */
+  holderNames: string[];
+  isVacant: boolean;
+}
+
+export interface ExportOptions {
+  format: "pdf" | "docx" | "xlsx";
+  showHolders: boolean;
+}
+
+export type ActiveJobDescription = JobDescriptionRow & {
+  status: "active";
+};
+
+export type BrandingConfig = Pick<
+  CompanySettingsRow,
+  | "company_name"
+  | "address"
+  | "logo_path"
+  | "primary_color"
+  | "prepared_by"
+  | "reviewed_by"
+  | "approved_by"
+>;

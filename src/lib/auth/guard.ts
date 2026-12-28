@@ -1,0 +1,60 @@
+import "server-only";
+
+import { createClient } from "@/lib/supabase/server";
+import type { AuthenticatedUser } from "@/types/domain";
+import type { UserRole } from "@/types/database";
+
+export class AuthError extends Error {
+  readonly statusCode: number;
+
+  constructor(message: string, statusCode = 401) {
+    super(message);
+    this.name = "AuthError";
+    this.statusCode = statusCode;
+  }
+}
+
+/**
+ * Verifies the active Supabase session and loads the user's profile and role.
+ * Throws AuthError(401) if unauthenticated or profile is missing.
+ */
+export async function requireSession(): Promise<AuthenticatedUser> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new AuthError("Sesi tidak valid. Silakan masuk kembali.", 401);
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("id, full_name, role")
+    .eq("id", user.id)
+    .single();
+
+  if (profileError || !profile) {
+    throw new AuthError("Profil pengguna tidak ditemukan.", 403);
+  }
+
+  return {
+    id: profile.id,
+    email: user.email ?? "",
+    fullName: profile.full_name,
+    role: profile.role as UserRole,
+  };
+}
+
+/**
+ * Verifies that the authenticated user has the 'admin' role.
+ * Throws AuthError(403) if not admin.
+ */
+export async function requireAdmin(): Promise<AuthenticatedUser> {
+  const user = await requireSession();
+  if (user.role !== "admin") {
+    throw new AuthError("Akses ditolak. Hanya Admin yang diizinkan.", 403);
+  }
+  return user;
+}
