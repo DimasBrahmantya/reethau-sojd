@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   AlertTriangle,
   Briefcase,
@@ -10,7 +10,6 @@ import {
   Plus,
   Search,
   Trash2,
-  UserPlus,
   X,
 } from "lucide-react";
 import { createDepartmentAction } from "@/actions/departments";
@@ -97,6 +96,7 @@ export function PositionsManager({
 }: PositionsManagerProps) {
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Position form fields
@@ -110,16 +110,18 @@ export function PositionsManager({
 
   // Pending initial holders when creating a new position
   const [pendingHolders, setPendingHolders] = useState<string[]>([]);
-  const [newHolderInput, setNewHolderInput] = useState("");
 
   // Inline employee editing when editing an existing position
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(
     null
   );
   const [editingEmployeeName, setEditingEmployeeName] = useState("");
-  const [addEmployeeName, setAddEmployeeName] = useState("");
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [formFeedback, setFormFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -135,7 +137,6 @@ export function PositionsManager({
     useState<PositionEmployeeItem | null>(null);
 
   const [isPending, startTransition] = useTransition();
-  const formRef = useRef<HTMLDivElement>(null);
 
   const editingPosition = useMemo(
     () => positions.find((p) => p.id === editingId) ?? null,
@@ -242,17 +243,24 @@ export function PositionsManager({
     setLevel("");
     setSortOrder("0");
     setPendingHolders([]);
-    setNewHolderInput("");
     setEditingEmployeeId(null);
     setEditingEmployeeName("");
-    setAddEmployeeName("");
     setFieldErrors({});
+    setFormFeedback(null);
+  }
+
+  function handleFormOpenChange(open: boolean) {
+    if (!open && isPending) return;
+    setFormOpen(open);
+    if (!open) {
+      resetForm();
+    }
   }
 
   function startCreate() {
     resetForm();
     setFeedback(null);
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setFormOpen(true);
   }
 
   function startEdit(pos: PositionWithMeta) {
@@ -263,47 +271,46 @@ export function PositionsManager({
     setLevel(pos.level !== null ? String(pos.level) : "");
     setSortOrder(String(pos.sort_order));
     setPendingHolders([]);
-    setNewHolderInput("");
     setEditingEmployeeId(null);
     setEditingEmployeeName("");
-    setAddEmployeeName("");
     setFieldErrors({});
+    setFormFeedback(null);
     setFeedback(null);
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setFormOpen(true);
   }
 
   async function handleInlineCreateDepartment(deptName: string) {
-    setFeedback(null);
+    setFormFeedback(null);
     const result = await createDepartmentAction({
       name: deptName,
       description: null,
     });
     if (result.success && result.data) {
       setDepartmentId(result.data.id);
-      setFeedback({
+      setFormFeedback({
         type: "success",
         text: `Divisi "${result.data.name}" ditambahkan dan langsung dipilih.`,
       });
     } else if (!result.success) {
-      setFeedback({ type: "error", text: result.error });
+      setFormFeedback({ type: "error", text: result.error });
     }
   }
 
   function handleAddPendingHolder(holderName: string) {
     const clean = holderName.trim();
-    if (!clean) return;
+    if (clean.length < 2) return;
     if (
       pendingHolders.some((h) => h.toLowerCase() === clean.toLowerCase())
     ) {
       return;
     }
     setPendingHolders((prev) => [...prev, clean]);
-    setNewHolderInput("");
   }
 
   function handleSubmitPosition(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFeedback(null);
+    setFormFeedback(null);
     setFieldErrors({});
 
     startTransition(async () => {
@@ -322,28 +329,20 @@ export function PositionsManager({
             type: "success",
             text: result.message ?? "Jabatan berhasil diperbarui.",
           });
+          setFormOpen(false);
+          resetForm();
         } else {
-          setFeedback({ type: "error", text: result.error });
+          setFormFeedback({ type: "error", text: result.error });
           if (result.fieldErrors) setFieldErrors(result.fieldErrors);
         }
       } else {
-        const holdersToSave = [...pendingHolders];
-        if (
-          newHolderInput.trim().length >= 2 &&
-          !holdersToSave.some(
-            (h) => h.toLowerCase() === newHolderInput.trim().toLowerCase()
-          )
-        ) {
-          holdersToSave.push(newHolderInput.trim());
-        }
-
         const result = await createPositionAction({
           name,
           departmentId,
           parentPositionId: parentPositionId || null,
           level: level === "" ? null : Number(level),
           sortOrder: sortOrder === "" ? 0 : Number(sortOrder),
-          holderNames: holdersToSave,
+          holderNames: pendingHolders,
         });
 
         if (result.success) {
@@ -351,9 +350,10 @@ export function PositionsManager({
             type: "success",
             text: result.message ?? "Jabatan berhasil ditambahkan.",
           });
+          setFormOpen(false);
           resetForm();
         } else {
-          setFeedback({ type: "error", text: result.error });
+          setFormFeedback({ type: "error", text: result.error });
           if (result.fieldErrors) setFieldErrors(result.fieldErrors);
         }
       }
@@ -364,13 +364,13 @@ export function PositionsManager({
     if (!editingId) return;
     const clean = holderName.trim();
     if (clean.length < 2) {
-      setFeedback({
+      setFormFeedback({
         type: "error",
         text: "Nama pemegang jabatan minimal 2 karakter.",
       });
       return;
     }
-    setFeedback(null);
+    setFormFeedback(null);
 
     startTransition(async () => {
       const result = await createEmployeeAction({
@@ -378,13 +378,12 @@ export function PositionsManager({
         fullName: clean,
       });
       if (result.success) {
-        setAddEmployeeName("");
-        setFeedback({
+        setFormFeedback({
           type: "success",
           text: result.message ?? "Pemegang jabatan ditambahkan.",
         });
       } else {
-        setFeedback({ type: "error", text: result.error });
+        setFormFeedback({ type: "error", text: result.error });
       }
     });
   }
@@ -392,13 +391,13 @@ export function PositionsManager({
   function handleSaveEmployeeRename(emp: PositionEmployeeItem) {
     const clean = editingEmployeeName.trim();
     if (clean.length < 2) {
-      setFeedback({
+      setFormFeedback({
         type: "error",
         text: "Nama pemegang jabatan minimal 2 karakter.",
       });
       return;
     }
-    setFeedback(null);
+    setFormFeedback(null);
 
     startTransition(async () => {
       const result = await updateEmployeeAction({
@@ -409,31 +408,31 @@ export function PositionsManager({
       if (result.success) {
         setEditingEmployeeId(null);
         setEditingEmployeeName("");
-        setFeedback({
+        setFormFeedback({
           type: "success",
           text: result.message ?? "Nama pemegang jabatan diperbarui.",
         });
       } else {
-        setFeedback({ type: "error", text: result.error });
+        setFormFeedback({ type: "error", text: result.error });
       }
     });
   }
 
   function handleDeleteEmployeeConfirm() {
     if (!deleteEmpTarget) return;
-    setFeedback(null);
+    setFormFeedback(null);
 
     startTransition(async () => {
       const result = await deleteEmployeeAction({ id: deleteEmpTarget.id });
       if (result.success) {
         setDeleteEmpTarget(null);
-        setFeedback({
+        setFormFeedback({
           type: "success",
           text: result.message ?? "Pemegang jabatan dihapus.",
         });
       } else {
         setDeleteEmpTarget(null);
-        setFeedback({ type: "error", text: result.error });
+        setFormFeedback({ type: "error", text: result.error });
       }
     });
   }
@@ -497,7 +496,7 @@ export function PositionsManager({
         }
       />
 
-      <div className="mx-auto w-full max-w-[1188px] space-y-5 px-6 py-7 xl:px-8">
+      <div className="w-full space-y-5 px-6 py-6 xl:px-8">
         {feedback && (
           <div
             role="alert"
@@ -569,519 +568,522 @@ export function PositionsManager({
           })}
         </div>
 
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          {/* Left: Positions Table Card */}
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-[15px] font-bold text-foreground">
-                Daftar Jabatan ({filteredPositions.length})
-              </h2>
-              <div className="relative w-full sm:w-[240px]">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        {/* Full-width Positions Table Card */}
+        <section className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-[15px] font-bold text-foreground">
+              Daftar Jabatan ({filteredPositions.length})
+            </h2>
+            <div className="relative w-full sm:w-[280px]">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari jabatan atau pemegang..."
+                className="h-[34px] bg-background pl-8 text-xs"
+              />
+            </div>
+          </div>
+
+          {positions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-soft text-primary">
+                <Briefcase className="h-6 w-6" />
+              </div>
+              <h3 className="mt-4 font-display text-[17px] font-bold text-foreground">
+                Belum Ada Data Jabatan
+              </h3>
+              <p className="mt-1.5 max-w-sm text-[13px] leading-5 text-slate-600">
+                Mulai dengan menambahkan jabatan puncak (mis. Direktur Utama
+                pada divisi Direksi), lalu tambahkan jabatan di bawahnya.
+              </p>
+              <Button onClick={startCreate} className="mt-5 h-9 px-4">
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah Jabatan Pertama
+              </Button>
+            </div>
+          ) : filteredPositions.length === 0 ? (
+            <div className="px-6 py-10 text-center text-xs text-muted-foreground">
+              Tidak ada jabatan yang cocok dengan filter atau pencarian saat
+              ini.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-background">
+                  <TableRow className="border-b border-border hover:bg-background">
+                    <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Jabatan
+                    </TableHead>
+                    <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Divisi
+                    </TableHead>
+                    <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Atasan Langsung
+                    </TableHead>
+                    <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Pemegang
+                    </TableHead>
+                    <TableHead className="w-[180px] px-5 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Aksi
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="divide-y divide-slate-100">
+                  {filteredPositions.map((pos) => {
+                    const isSelected = formOpen && editingId === pos.id;
+                    return (
+                      <TableRow
+                        key={pos.id}
+                        className={cn(
+                          "transition-colors",
+                          isSelected
+                            ? "bg-brand-tint hover:bg-brand-tint"
+                            : "bg-card hover:bg-background/60"
+                        )}
+                      >
+                        <TableCell className="px-5 py-3.5 align-top">
+                          <p className="text-[13px] font-semibold text-foreground">
+                            {pos.name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {pos.level !== null ? `Lv.${pos.level} · ` : ""}
+                            Urutan {pos.sort_order} ·{" "}
+                            {formatDateTimeId(pos.updated_at)}
+                          </p>
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 align-top text-[13px] text-slate-700">
+                          {pos.departmentName}
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 align-top text-[13px] text-slate-600">
+                          {pos.parentPositionName ? (
+                            pos.parentPositionName
+                          ) : (
+                            <span className="font-medium text-brand-dark">
+                              - (Root Bagan)
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 align-top">
+                          {pos.employees.length === 0 ? (
+                            <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning-foreground">
+                              Kosong
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {pos.employees.map((emp) => (
+                                <span
+                                  key={emp.id}
+                                  className="inline-flex items-center rounded-md bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-text"
+                                >
+                                  {emp.full_name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 text-right align-top">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              className="h-7 px-2.5 text-xs"
+                              disabled={isPending}
+                              onClick={() => startEdit(pos)}
+                            >
+                              <Pencil className="mr-1 h-3 w-3" />
+                              Ubah
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="danger-soft"
+                              size="xs"
+                              className="h-7 px-2.5 text-xs"
+                              disabled={isPending}
+                              onClick={() => handleDeletePositionClick(pos)}
+                            >
+                              <Trash2 className="mr-1 h-3 w-3" />
+                              Hapus
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Modal: Tambah / Ubah Jabatan */}
+      <Dialog open={formOpen} onOpenChange={handleFormOpenChange}>
+        <DialogContent className="max-h-[90vh] gap-5 overflow-y-auto p-7 sm:max-w-[580px]">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-bold text-foreground">
+              {editingPosition ? "Ubah Jabatan" : "Tambah Jabatan"}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-5 text-slate-600">
+              {editingPosition
+                ? `Perbarui detail jabatan dan pemegang untuk ${editingPosition.name}.`
+                : "Lengkapi identitas jabatan, divisi, atasan langsung, dan pemegang jabatan."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {formFeedback && (
+            <div
+              role="alert"
+              className={cn(
+                "flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs",
+                formFeedback.type === "success"
+                  ? "border-primary/40 bg-brand-tint text-brand-dark"
+                  : "border-danger-border bg-danger-soft/50 text-danger-title"
+              )}
+            >
+              <span>{formFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setFormFeedback(null)}
+                aria-label="Tutup pesan"
+                className="cursor-pointer rounded p-0.5 opacity-70 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmitPosition} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="pos-name-combobox"
+                className="text-[13px] font-medium text-slate-700"
+              >
+                Nama Jabatan <span className="text-destructive">*</span>
+              </Label>
+              <CreatableCombobox
+                id="pos-name-combobox"
+                options={positionNameOptions}
+                value={name}
+                onChange={(val) => {
+                  setName(val);
+                  setFormFeedback(null);
+                  setFieldErrors((prev) => ({ ...prev, name: [] }));
+                }}
+                placeholder="Pilih atau ketik nama jabatan..."
+                searchPlaceholder="Ketik nama jabatan..."
+                emptyText="Ketik nama jabatan baru di atas."
+                allowCreate
+                disabled={isPending}
+              />
+              {fieldErrors.name?.[0] && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.name[0]}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="pos-dept-combobox"
+                className="text-[13px] font-medium text-slate-700"
+              >
+                Divisi <span className="text-destructive">*</span>
+              </Label>
+              <CreatableCombobox
+                id="pos-dept-combobox"
+                options={departmentOptions}
+                value={departmentId}
+                onChange={(val) => {
+                  setDepartmentId(val);
+                  setFormFeedback(null);
+                  setFieldErrors((prev) => ({ ...prev, departmentId: [] }));
+                }}
+                onCreateOption={handleInlineCreateDepartment}
+                placeholder="Pilih divisi..."
+                searchPlaceholder="Cari atau ketik divisi baru..."
+                emptyText="Divisi tidak ditemukan."
+                allowCreate
+                disabled={isPending}
+              />
+              {fieldErrors.departmentId?.[0] && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.departmentId[0]}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="pos-parent-combobox"
+                className="text-[13px] font-medium text-slate-700"
+              >
+                Atasan Langsung (Anti-Siklus)
+              </Label>
+              <CreatableCombobox
+                id="pos-parent-combobox"
+                options={parentOptions}
+                value={parentPositionId}
+                onChange={(val) => {
+                  setParentPositionId(val);
+                  setFormFeedback(null);
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    parentPositionId: [],
+                  }));
+                }}
+                placeholder="- (Root Bagan)"
+                searchPlaceholder="Cari jabatan atasan..."
+                emptyText="Tidak ada jabatan atasan tersedia."
+                allowClear
+                clearLabel="- (Root Bagan)"
+                allowCreate={false}
+                disabled={isPending}
+              />
+              {fieldErrors.parentPositionId?.[0] && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.parentPositionId[0]}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="pos-level"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Level (Opsional)
+                </Label>
                 <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari jabatan atau pemegang..."
-                  className="h-[34px] bg-background pl-8 text-xs"
+                  id="pos-level"
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value)}
+                  placeholder="mis. 1"
+                  disabled={isPending}
+                  className="h-[38px]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="pos-sort"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Urutan Tampil
+                </Label>
+                <Input
+                  id="pos-sort"
+                  type="number"
+                  min={0}
+                  max={9999}
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  placeholder="0"
+                  disabled={isPending}
+                  className="h-[38px]"
                 />
               </div>
             </div>
 
-            {positions.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-soft text-primary">
-                  <Briefcase className="h-6 w-6" />
-                </div>
-                <h3 className="mt-4 font-display text-[17px] font-bold text-foreground">
-                  Belum Ada Data Jabatan
-                </h3>
-                <p className="mt-1.5 max-w-sm text-[13px] leading-5 text-slate-600">
-                  Mulai dengan menambahkan jabatan puncak (mis. Direktur Utama
-                  pada divisi Direksi), lalu tambahkan jabatan di bawahnya.
+            {/* Pending Holders (only during Create mode) */}
+            {!editingPosition && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <Label
+                  htmlFor="pos-new-holder"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Nama Pemegang Jabatan (Opsional)
+                </Label>
+                <CreatableCombobox
+                  id="pos-new-holder"
+                  options={knownEmployeeNameOptions.filter(
+                    (opt) =>
+                      !pendingHolders.some(
+                        (h) => h.toLowerCase() === opt.value.toLowerCase()
+                      )
+                  )}
+                  value=""
+                  onChange={(val) => handleAddPendingHolder(val)}
+                  onCreateOption={(label) => handleAddPendingHolder(label)}
+                  placeholder="Pilih atau ketik nama pemegang..."
+                  searchPlaceholder="Cari atau ketik nama pemegang..."
+                  emptyText="Ketik nama baru lalu pilih tambah di bawah."
+                  allowCreate
+                  disabled={isPending}
+                />
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  Nama yang dipilih atau diketik akan langsung ditambahkan.
+                  Kosongkan agar tampil &ldquo;Kosong&rdquo;.
                 </p>
-                <Button onClick={startCreate} className="mt-5 h-9 px-4">
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Tambah Jabatan Pertama
-                </Button>
-              </div>
-            ) : filteredPositions.length === 0 ? (
-              <div className="px-6 py-10 text-center text-xs text-muted-foreground">
-                Tidak ada jabatan yang cocok dengan filter atau pencarian saat
-                ini.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader className="bg-background">
-                    <TableRow className="border-b border-border hover:bg-background">
-                      <TableHead className="px-4 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                        Jabatan
-                      </TableHead>
-                      <TableHead className="px-4 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                        Divisi
-                      </TableHead>
-                      <TableHead className="px-4 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                        Atasan Langsung
-                      </TableHead>
-                      <TableHead className="px-4 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                        Pemegang
-                      </TableHead>
-                      <TableHead className="px-4 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                        Aksi
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody className="divide-y divide-slate-100">
-                    {filteredPositions.map((pos) => {
-                      const isSelected = editingId === pos.id;
-                      return (
-                        <TableRow
-                          key={pos.id}
-                          className={cn(
-                            "transition-colors",
-                            isSelected
-                              ? "bg-brand-tint hover:bg-brand-tint"
-                              : "bg-card hover:bg-background/60"
-                          )}
+                {pendingHolders.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {pendingHolders.map((holder) => (
+                      <span
+                        key={holder}
+                        className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2 py-1 text-xs font-medium text-brand-text"
+                      >
+                        {holder}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingHolders((prev) =>
+                              prev.filter((h) => h !== holder)
+                            )
+                          }
+                          aria-label={`Hapus ${holder}`}
+                          className="cursor-pointer rounded hover:bg-brand-dark/10"
                         >
-                          <TableCell className="px-4 py-3.5 align-top">
-                            <p className="text-[13px] font-semibold text-foreground">
-                              {pos.name}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
-                              {pos.level !== null ? `Lv.${pos.level} · ` : ""}
-                              Urutan {pos.sort_order} ·{" "}
-                              {formatDateTimeId(pos.updated_at)}
-                            </p>
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 align-top text-[13px] text-slate-700">
-                            {pos.departmentName}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 align-top text-[13px] text-slate-600">
-                            {pos.parentPositionName ? (
-                              pos.parentPositionName
-                            ) : (
-                              <span className="font-medium text-brand-dark">
-                                - (Root Bagan)
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 align-top">
-                            {pos.employees.length === 0 ? (
-                              <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning-foreground">
-                                Kosong
-                              </span>
-                            ) : (
-                              <div className="flex flex-wrap gap-1">
-                                {pos.employees.map((emp) => (
-                                  <span
-                                    key={emp.id}
-                                    className="inline-flex items-center rounded-md bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-text"
-                                  >
-                                    {emp.full_name}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 text-right align-top">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                className="h-7 px-2.5 text-xs"
-                                disabled={isPending}
-                                onClick={() => startEdit(pos)}
-                              >
-                                <Pencil className="mr-1 h-3 w-3" />
-                                Ubah
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="danger-soft"
-                                size="xs"
-                                className="h-7 px-2.5 text-xs"
-                                disabled={isPending}
-                                onClick={() => handleDeletePositionClick(pos)}
-                              >
-                                <Trash2 className="mr-1 h-3 w-3" />
-                                Hapus
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-          </section>
 
-          {/* Right: Position Form Panel */}
-          <aside
-            ref={formRef}
-            className="space-y-5 rounded-xl border border-border bg-card p-5 lg:sticky lg:top-6"
-          >
-            <div>
-              <h2 className="font-display text-base font-bold text-foreground">
-                {editingPosition ? "Ubah Jabatan" : "Form Jabatan (Tambah)"}
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {editingPosition
-                  ? `Sedang menyunting: ${editingPosition.name}`
-                  : "Lengkapi identitas jabatan, divisi, atasan langsung, dan pemegang jabatan."}
-              </p>
-            </div>
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleFormOpenChange(false)}
+                disabled={isPending}
+                className="h-10 px-5"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={isPending || !name.trim() || !departmentId}
+                className="h-10 px-5"
+              >
+                {isPending && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
+                {editingPosition ? "Simpan Perubahan" : "Simpan Jabatan"}
+              </Button>
+            </DialogFooter>
+          </form>
 
-            <form onSubmit={handleSubmitPosition} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="pos-name-combobox"
-                  className="text-[13px] font-medium text-slate-700"
-                >
-                  Nama Jabatan <span className="text-destructive">*</span>
-                </Label>
-                <CreatableCombobox
-                  id="pos-name-combobox"
-                  options={positionNameOptions}
-                  value={name}
-                  onChange={(val) => {
-                    setName(val);
-                    setFieldErrors((prev) => ({ ...prev, name: [] }));
-                  }}
-                  placeholder="Pilih atau ketik nama jabatan..."
-                  searchPlaceholder="Ketik nama jabatan..."
-                  emptyText="Ketik nama jabatan baru di atas."
-                  allowCreate
-                  disabled={isPending}
-                />
-                {fieldErrors.name?.[0] && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.name[0]}
-                  </p>
+          {/* Live Employees Manager (when editing an existing position) */}
+          {editingPosition && (
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-bold text-foreground">
+                  Pemegang Jabatan ({editingPosition.employees.length})
+                </h3>
+                {editingPosition.employees.length === 0 && (
+                  <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
+                    Kosong
+                  </span>
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="pos-dept-combobox"
-                  className="text-[13px] font-medium text-slate-700"
-                >
-                  Divisi <span className="text-destructive">*</span>
-                </Label>
-                <CreatableCombobox
-                  id="pos-dept-combobox"
-                  options={departmentOptions}
-                  value={departmentId}
-                  onChange={(val) => {
-                    setDepartmentId(val);
-                    setFieldErrors((prev) => ({ ...prev, departmentId: [] }));
-                  }}
-                  onCreateOption={handleInlineCreateDepartment}
-                  placeholder="Pilih divisi..."
-                  searchPlaceholder="Cari atau ketik divisi baru..."
-                  emptyText="Divisi tidak ditemukan."
-                  allowCreate
-                  disabled={isPending}
-                />
-                {fieldErrors.departmentId?.[0] && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.departmentId[0]}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="pos-parent-combobox"
-                  className="text-[13px] font-medium text-slate-700"
-                >
-                  Atasan Langsung (Anti-Siklus)
-                </Label>
-                <CreatableCombobox
-                  id="pos-parent-combobox"
-                  options={parentOptions}
-                  value={parentPositionId}
-                  onChange={(val) => {
-                    setParentPositionId(val);
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      parentPositionId: [],
-                    }));
-                  }}
-                  placeholder="- (Root Bagan)"
-                  searchPlaceholder="Cari jabatan atasan..."
-                  emptyText="Tidak ada jabatan atasan tersedia."
-                  allowClear
-                  clearLabel="- (Root Bagan)"
-                  allowCreate={false}
-                  disabled={isPending}
-                />
-                {fieldErrors.parentPositionId?.[0] && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.parentPositionId[0]}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="pos-level"
-                    className="text-[13px] font-medium text-slate-700"
-                  >
-                    Level (Opsional)
-                  </Label>
-                  <Input
-                    id="pos-level"
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value)}
-                    placeholder="mis. 1"
-                    disabled={isPending}
-                    className="h-[38px]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="pos-sort"
-                    className="text-[13px] font-medium text-slate-700"
-                  >
-                    Urutan Tampil
-                  </Label>
-                  <Input
-                    id="pos-sort"
-                    type="number"
-                    min={0}
-                    max={9999}
-                    value={sortOrder}
-                    onChange={(e) => setSortOrder(e.target.value)}
-                    placeholder="0"
-                    disabled={isPending}
-                    className="h-[38px]"
-                  />
-                </div>
-              </div>
-
-              {/* Pending Holders (only during Create mode) */}
-              {!editingPosition && (
-                <div className="space-y-2 border-t border-border pt-3">
-                  <Label
-                    htmlFor="pos-new-holder"
-                    className="text-[13px] font-medium text-slate-700"
-                  >
-                    Nama Pemegang Jabatan (Opsional)
-                  </Label>
-                  <div className="flex gap-2">
-                    <div className="min-w-0 flex-1">
-                      <CreatableCombobox
-                        id="pos-new-holder"
-                        options={knownEmployeeNameOptions}
-                        value={newHolderInput}
-                        onChange={(val) => setNewHolderInput(val)}
-                        onCreateOption={(label) =>
-                          handleAddPendingHolder(label)
-                        }
-                        placeholder="Ketik atau pilih nama..."
-                        searchPlaceholder="Cari atau ketik nama pemegang..."
-                        emptyText="Ketik nama baru lalu klik tambah."
-                        allowCreate
-                        disabled={isPending}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="soft-brand"
-                      size="sm"
-                      disabled={isPending || newHolderInput.trim().length < 2}
-                      onClick={() => handleAddPendingHolder(newHolderInput)}
-                      className="h-[38px] px-3"
-                    >
-                      <UserPlus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <p className="text-[11px] leading-4 text-muted-foreground">
-                    Kosongkan agar tampil &ldquo;Kosong&rdquo;. Satu jabatan
-                    dapat memiliki lebih dari satu pemegang.
-                  </p>
-                  {pendingHolders.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {pendingHolders.map((holder) => (
-                        <span
-                          key={holder}
-                          className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2 py-1 text-xs font-medium text-brand-text"
-                        >
-                          {holder}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPendingHolders((prev) =>
-                                prev.filter((h) => h !== holder)
-                              )
-                            }
-                            aria-label={`Hapus ${holder}`}
-                            className="cursor-pointer rounded hover:bg-brand-dark/10"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2.5 pt-1">
-                <Button
-                  type="submit"
-                  disabled={isPending || !name.trim() || !departmentId}
-                  className="h-10 flex-1"
-                >
-                  {isPending && (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  )}
-                  {editingPosition ? "Simpan Perubahan" : "Simpan Jabatan"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={resetForm}
-                  disabled={isPending}
-                  className="h-10 px-4"
-                >
-                  Reset
-                </Button>
-              </div>
-            </form>
-
-            {/* Live Employees Manager (when editing an existing position) */}
-            {editingPosition && (
-              <div className="space-y-3 border-t border-border pt-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[13px] font-bold text-foreground">
-                    Pemegang Jabatan ({editingPosition.employees.length})
-                  </h3>
-                  {editingPosition.employees.length === 0 && (
-                    <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
-                      Kosong
-                    </span>
-                  )}
-                </div>
-
-                {editingPosition.employees.length > 0 && (
-                  <ul className="space-y-2">
-                    {editingPosition.employees.map((emp) => {
-                      const isEditingEmp = editingEmployeeId === emp.id;
-                      return (
-                        <li
-                          key={emp.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2"
-                        >
-                          {isEditingEmp ? (
-                            <div className="flex flex-1 items-center gap-1.5">
-                              <Input
-                                value={editingEmployeeName}
-                                onChange={(e) =>
-                                  setEditingEmployeeName(e.target.value)
-                                }
-                                disabled={isPending}
-                                className="h-7 bg-card text-xs"
-                              />
+              {editingPosition.employees.length > 0 && (
+                <ul className="space-y-2">
+                  {editingPosition.employees.map((emp) => {
+                    const isEditingEmp = editingEmployeeId === emp.id;
+                    return (
+                      <li
+                        key={emp.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2"
+                      >
+                        {isEditingEmp ? (
+                          <div className="flex flex-1 items-center gap-1.5">
+                            <Input
+                              value={editingEmployeeName}
+                              onChange={(e) =>
+                                setEditingEmployeeName(e.target.value)
+                              }
+                              disabled={isPending}
+                              className="h-7 bg-card text-xs"
+                            />
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              disabled={isPending}
+                              onClick={() => handleSaveEmployeeRename(emp)}
+                              aria-label="Simpan nama"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-xs"
+                              disabled={isPending}
+                              onClick={() => {
+                                setEditingEmployeeId(null);
+                                setEditingEmployeeName("");
+                              }}
+                              aria-label="Batal ubah"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="truncate text-[13px] font-medium text-foreground">
+                              {emp.full_name}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1">
                               <Button
                                 type="button"
-                                size="icon-xs"
-                                disabled={isPending}
-                                onClick={() => handleSaveEmployeeRename(emp)}
-                                aria-label="Simpan nama"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
+                                variant="ghost"
                                 size="icon-xs"
                                 disabled={isPending}
                                 onClick={() => {
-                                  setEditingEmployeeId(null);
-                                  setEditingEmployeeName("");
+                                  setEditingEmployeeId(emp.id);
+                                  setEditingEmployeeName(emp.full_name);
                                 }}
-                                aria-label="Batal ubah"
+                                aria-label={`Ubah ${emp.full_name}`}
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <Pencil className="h-3 w-3 text-slate-600" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={isPending}
+                                onClick={() => setDeleteEmpTarget(emp)}
+                                aria-label={`Hapus ${emp.full_name}`}
+                              >
+                                <Trash2 className="h-3 w-3 text-destructive" />
                               </Button>
                             </div>
-                          ) : (
-                            <>
-                              <span className="truncate text-[13px] font-medium text-foreground">
-                                {emp.full_name}
-                              </span>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  disabled={isPending}
-                                  onClick={() => {
-                                    setEditingEmployeeId(emp.id);
-                                    setEditingEmployeeName(emp.full_name);
-                                  }}
-                                  aria-label={`Ubah ${emp.full_name}`}
-                                >
-                                  <Pencil className="h-3 w-3 text-slate-600" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  disabled={isPending}
-                                  onClick={() => setDeleteEmpTarget(emp)}
-                                  aria-label={`Hapus ${emp.full_name}`}
-                                >
-                                  <Trash2 className="h-3 w-3 text-destructive" />
-                                </Button>
-                              </div>
-                            </>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                          </>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
 
-                <div className="flex gap-2">
-                  <div className="min-w-0 flex-1">
-                    <CreatableCombobox
-                      options={knownEmployeeNameOptions}
-                      value={addEmployeeName}
-                      onChange={(val) => setAddEmployeeName(val)}
-                      onCreateOption={(label) => handleAddEmployee(label)}
-                      placeholder="Tambah pemegang jabatan..."
-                      searchPlaceholder="Ketik nama pemegang baru..."
-                      emptyText="Ketik nama baru lalu klik tambah."
-                      allowCreate
-                      disabled={isPending}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="soft-brand"
-                    size="sm"
-                    disabled={isPending || addEmployeeName.trim().length < 2}
-                    onClick={() => handleAddEmployee(addEmployeeName)}
-                    className="h-[38px] px-3"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-          </aside>
-        </div>
-      </div>
+              <CreatableCombobox
+                options={knownEmployeeNameOptions.filter(
+                  (opt) =>
+                    !editingPosition.employees.some(
+                      (e) =>
+                        e.full_name.toLowerCase() === opt.value.toLowerCase()
+                    )
+                )}
+                value=""
+                onChange={(val) => handleAddEmployee(val)}
+                onCreateOption={(label) => handleAddEmployee(label)}
+                placeholder="Tambah pemegang jabatan..."
+                searchPlaceholder="Cari atau ketik nama pemegang baru..."
+                emptyText="Ketik nama baru lalu pilih tambah di bawah."
+                allowCreate
+                disabled={isPending}
+              />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Modal: Error Hapus Jabatan (RESTRICT) */}
       <Dialog

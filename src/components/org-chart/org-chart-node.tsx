@@ -10,6 +10,7 @@ export interface OrgFlowNodeData extends Record<string, unknown> {
   treeNode: OrgChartTreeNode;
   rankdir: "TB" | "LR";
   isAdmin: boolean;
+  isDraggable: boolean;
   isDropTarget: boolean;
   isDimmed: boolean;
   isMatched: boolean;
@@ -23,6 +24,7 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
     treeNode,
     rankdir,
     isAdmin,
+    isDraggable,
     isDropTarget,
     isDimmed,
     isMatched,
@@ -52,12 +54,6 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
     <div
       role="button"
       tabIndex={0}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (canOpenJd) {
-          onOpenJd(item.positionId);
-        }
-      }}
       onKeyDown={(e) => {
         if ((e.key === "Enter" || e.key === " ") && canOpenJd) {
           e.preventDefault();
@@ -66,7 +62,11 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
       }}
       className={cn(
         "group relative flex h-full w-full flex-col overflow-visible rounded-[10px] border text-left transition-all duration-150 select-none",
-        canOpenJd ? "cursor-pointer" : "cursor-default",
+        isDraggable
+          ? "cursor-grab active:cursor-grabbing"
+          : canOpenJd
+            ? "cursor-pointer"
+            : "cursor-default",
         // Base border & background per tier (docs/design.md §5.6)
         hasError
           ? "border-destructive bg-danger-soft/50"

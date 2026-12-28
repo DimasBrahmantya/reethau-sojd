@@ -413,7 +413,7 @@ export async function swapPositionOrderAction(
     const supabase = await createClient();
     const { data: pair, error: fetchError } = await supabase
       .from("positions")
-      .select("id, name, parent_position_id, sort_order")
+      .select("id, name, parent_position_id, sort_order, level")
       .in("id", [parsed.data.sourceId, parsed.data.targetId]);
 
     if (fetchError || !pair || pair.length !== 2) {
@@ -433,68 +433,117 @@ export async function swapPositionOrderAction(
       };
     }
 
-    if (source.parent_position_id !== target.parent_position_id) {
+    // Case 1: Same parent (siblings) — swap sort_order cleanly among all siblings
+    if (source.parent_position_id === target.parent_position_id) {
+      const siblingsQuery = supabase
+        .from("positions")
+        .select("id, name, sort_order")
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true });
+
+      const { data: siblings, error: sibError } =
+        source.parent_position_id === null
+          ? await siblingsQuery.is("parent_position_id", null)
+          : await siblingsQuery.eq(
+              "parent_position_id",
+              source.parent_position_id
+            );
+
+      if (sibError || !siblings) {
+        return {
+          success: false,
+          error: "Gagal memuat daftar jabatan sejajar.",
+        };
+      }
+
+      const ordered = [...siblings];
+      const sourceIdx = ordered.findIndex((s) => s.id === source.id);
+      const targetIdx = ordered.findIndex((s) => s.id === target.id);
+
+      if (sourceIdx === -1 || targetIdx === -1) {
+        return {
+          success: false,
+          error: "Urutan jabatan tidak dapat disinkronkan.",
+        };
+      }
+
+      const temp = ordered[sourceIdx];
+      ordered[sourceIdx] = ordered[targetIdx];
+      ordered[targetIdx] = temp;
+
+      const updates = ordered.map((item, idx) =>
+        supabase
+          .from("positions")
+          .update({ sort_order: (idx + 1) * 10, updated_by: admin.id })
+          .eq("id", item.id)
+      );
+
+      const results = await Promise.all(updates);
+      const failed = results.find((r) => r.error);
+      if (failed?.error) {
+        return {
+          success: false,
+          error: mapPostgresError(failed.error, "Gagal menyimpan urutan baru."),
+        };
+      }
+
+      revalidateMasterPaths();
+      return {
+        success: true,
+        message: `Posisi "${source.name}" dan "${target.name}" berhasil ditukar dan disinkronkan ke Master Jabatan.`,
+      };
+    }
+
+    // Case 2: Different parents — ensure neither is an ancestor of the other (no cycle)
+    const [sourceCreatesCycle, targetCreatesCycle] = await Promise.all([
+      wouldCreateCycle(source.id, target.parent_position_id),
+      wouldCreateCycle(target.id, source.parent_position_id),
+    ]);
+
+    if (sourceCreatesCycle || targetCreatesCycle) {
       return {
         success: false,
         error:
-          "Pertukaran urutan hanya dapat dilakukan antara jabatan sejajar (atasan langsung yang sama).",
+          "Tidak dapat menukar posisi antara atasan dan bawahannya langsung karena akan membentuk siklus hierarki.",
       };
     }
 
-    // Fetch all siblings to ensure clean distinct sort_order values when swapping
-    const siblingsQuery = supabase
-      .from("positions")
-      .select("id, name, sort_order")
-      .order("sort_order", { ascending: true })
-      .order("name", { ascending: true });
-
-    const { data: siblings, error: sibError } =
-      source.parent_position_id === null
-        ? await siblingsQuery.is("parent_position_id", null)
-        : await siblingsQuery.eq("parent_position_id", source.parent_position_id);
-
-    if (sibError || !siblings) {
-      return {
-        success: false,
-        error: "Gagal memuat daftar jabatan sejajar.",
-      };
-    }
-
-    const ordered = [...siblings];
-    const sourceIdx = ordered.findIndex((s) => s.id === source.id);
-    const targetIdx = ordered.findIndex((s) => s.id === target.id);
-
-    if (sourceIdx === -1 || targetIdx === -1) {
-      return {
-        success: false,
-        error: "Urutan jabatan tidak dapat disinkronkan.",
-      };
-    }
-
-    const temp = ordered[sourceIdx];
-    ordered[sourceIdx] = ordered[targetIdx];
-    ordered[targetIdx] = temp;
-
-    const updates = ordered.map((item, idx) =>
+    const [resSource, resTarget] = await Promise.all([
       supabase
         .from("positions")
-        .update({ sort_order: (idx + 1) * 10, updated_by: admin.id })
-        .eq("id", item.id)
-    );
+        .update({
+          parent_position_id: target.parent_position_id,
+          sort_order: target.sort_order,
+          level: target.level,
+          updated_by: admin.id,
+        })
+        .eq("id", source.id),
+      supabase
+        .from("positions")
+        .update({
+          parent_position_id: source.parent_position_id,
+          sort_order: source.sort_order,
+          level: source.level,
+          updated_by: admin.id,
+        })
+        .eq("id", target.id),
+    ]);
 
-    const results = await Promise.all(updates);
-    const failed = results.find((r) => r.error);
-    if (failed?.error) {
+    const swapError = resSource.error ?? resTarget.error;
+    if (swapError) {
       return {
         success: false,
-        error: mapPostgresError(failed.error, "Gagal menyimpan urutan baru."),
+        error: mapPostgresError(
+          swapError,
+          "Gagal menukar posisi jabatan di bagan."
+        ),
       };
     }
 
     revalidateMasterPaths();
     return {
       success: true,
-      message: `Urutan "${source.name}" dan "${target.name}" berhasil ditukar.`,
+      message: `Posisi "${source.name}" dan "${target.name}" berhasil ditukar dan langsung disinkronkan ke Jabatan & Pemegang.`,
     };
   } catch (err) {
     if (err instanceof AuthError) {

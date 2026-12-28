@@ -10,6 +10,7 @@ import {
   BackgroundVariant,
   type Edge,
   MarkerType,
+  type NodeMouseHandler,
   type NodeTypes,
   type OnNodeDrag,
   type OnNodesChange,
@@ -73,6 +74,8 @@ interface PendingDropAction {
   source: OrgChartPositionItem;
   target: OrgChartPositionItem;
   areSiblings: boolean;
+  canSwap: boolean;
+  canReparentToTarget: boolean;
 }
 
 const NODE_TYPES: NodeTypes = {
@@ -169,6 +172,7 @@ function OrgChartCanvas({
           treeNode: positioned.node,
           rankdir,
           isAdmin,
+          isDraggable: isAdmin && !panMode,
           isDropTarget: dropTargetId === positioned.id,
           isDimmed,
           isMatched,
@@ -227,6 +231,32 @@ function OrgChartCanvas({
     return () => cancelAnimationFrame(raf);
   }, [rankdir, positions.length, fitView]);
 
+  const isAncestorOf = useCallback(
+    (ancestorId: string, descendantId: string): boolean => {
+      let current = positionById.get(descendantId)?.parentPositionId ?? null;
+      const visited = new Set<string>();
+      while (current) {
+        if (current === ancestorId) return true;
+        if (visited.has(current)) break;
+        visited.add(current);
+        current = positionById.get(current)?.parentPositionId ?? null;
+      }
+      return false;
+    },
+    [positionById]
+  );
+
+  const handleNodeClick: NodeMouseHandler<OrgFlowNode> = useCallback(
+    (_event, clickedNode) => {
+      const item = clickedNode.data.treeNode.item;
+      const canOpenJd = isAdmin || item.activeJdVersion !== null;
+      if (canOpenJd) {
+        handleOpenJd(item.positionId);
+      }
+    },
+    [isAdmin, handleOpenJd]
+  );
+
   const handleNodesChange: OnNodesChange<OrgFlowNode> = useCallback(
     (changes) => {
       const updated = changes.applyTo(displayNodes);
@@ -266,7 +296,7 @@ function OrgChartCanvas({
       const targetFlowNode = intersections[0];
       setDropTargetId(null);
 
-      // Always snap back visually to dagre layout
+      // Snap back visually to symmetric tree layout while confirming
       setDragOverrides({});
 
       if (!targetFlowNode) return;
@@ -275,13 +305,18 @@ function OrgChartCanvas({
       const target = positionById.get(targetFlowNode.id);
       if (!source || !target) return;
 
+      const sourceIsAncestor = isAncestorOf(source.positionId, target.positionId);
+      const targetIsAncestor = isAncestorOf(target.positionId, source.positionId);
+
       setPendingDrop({
         source,
         target,
         areSiblings: source.parentPositionId === target.parentPositionId,
+        canSwap: !sourceIsAncestor && !targetIsAncestor,
+        canReparentToTarget: !sourceIsAncestor,
       });
     },
-    [isAdmin, panMode, getIntersectingNodes, positionById]
+    [isAdmin, panMode, getIntersectingNodes, positionById, isAncestorOf]
   );
 
   const handleConfirmSwap = () => {
@@ -368,7 +403,7 @@ function OrgChartCanvas({
         }
       />
 
-      <div className="mx-auto flex w-full max-w-[1188px] flex-1 flex-col gap-4 px-6 py-5 xl:px-8">
+      <div className="flex w-full flex-1 flex-col gap-4 px-6 py-5 xl:px-8">
         {/* Validation Diagnostics Panel (shown only when structural issues/warnings exist) */}
         {treeResult.issues.length > 0 && (
           <div
@@ -552,13 +587,14 @@ function OrgChartCanvas({
                 edges={flowEdges}
                 nodeTypes={NODE_TYPES}
                 onNodesChange={handleNodesChange}
+                onNodeClick={handleNodeClick}
                 onNodeDrag={handleNodeDrag}
                 onNodeDragStop={handleNodeDragStop}
                 fitView
                 fitViewOptions={{ padding: 0.16, maxZoom: 1.15 }}
                 minZoom={0.25}
                 maxZoom={1.75}
-                panOnDrag={panMode || !isAdmin}
+                panOnDrag
                 nodesDraggable={isAdmin && !panMode}
                 nodesConnectable={false}
                 elementsSelectable
@@ -710,7 +746,7 @@ function OrgChartCanvas({
 
           {pendingDrop && (
             <div className="space-y-2.5 py-2">
-              {pendingDrop.areSiblings && (
+              {pendingDrop.canSwap && (
                 <button
                   type="button"
                   disabled={isPending}
@@ -720,42 +756,60 @@ function OrgChartCanvas({
                   <ArrowLeftRight className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                   <div>
                     <p className="text-[13px] font-semibold text-brand-dark">
-                      Tukar Urutan Sejajar
+                      {pendingDrop.areSiblings
+                        ? "Tukar Posisi Sejajar (Kiri–Kanan)"
+                        : "Tukar Posisi & Atasan"}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      Menukar posisi kiri-kanan antara{" "}
-                      {pendingDrop.source.positionName} dan{" "}
-                      {pendingDrop.target.positionName}.
+                      {pendingDrop.areSiblings
+                        ? `Menukar posisi kiri–kanan antara ${pendingDrop.source.positionName} dan ${pendingDrop.target.positionName}. Langsung tersinkronisasi ke Jabatan & Pemegang.`
+                        : `Menukar posisi dan atasan langsung antara ${pendingDrop.source.positionName} dan ${pendingDrop.target.positionName}. Langsung tersinkronisasi ke Jabatan & Pemegang.`}
                     </p>
                   </div>
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() =>
-                  handleConfirmReparent(pendingDrop.target.positionId)
-                }
-                className={cn(
-                  "flex w-full cursor-pointer items-start gap-3 rounded-lg border p-3.5 text-left transition-colors",
-                  pendingDrop.areSiblings
-                    ? "border-border bg-card hover:border-primary/60 hover:bg-secondary/50"
-                    : "border-primary bg-brand-tint hover:bg-brand-soft"
-                )}
-              >
-                <GitFork className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <div>
-                  <p className="text-[13px] font-semibold text-foreground">
-                    Jadikan Bawahan dari &ldquo;{pendingDrop.target.positionName}
-                    &rdquo;
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    Memperbarui atasan langsung (validasi anti-siklus aktif di
-                    server dan database).
-                  </p>
+              {pendingDrop.canReparentToTarget && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() =>
+                    handleConfirmReparent(pendingDrop.target.positionId)
+                  }
+                  className={cn(
+                    "flex w-full cursor-pointer items-start gap-3 rounded-lg border p-3.5 text-left transition-colors",
+                    pendingDrop.canSwap
+                      ? "border-border bg-card hover:border-primary/60 hover:bg-secondary/50"
+                      : "border-primary bg-brand-tint hover:bg-brand-soft"
+                  )}
+                >
+                  <GitFork className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <div>
+                    <p className="text-[13px] font-semibold text-foreground">
+                      Jadikan Bawahan dari &ldquo;
+                      {pendingDrop.target.positionName}&rdquo;
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Memperbarui atasan langsung di Jabatan &amp; Pemegang
+                      (validasi anti-siklus aktif).
+                    </p>
+                  </div>
+                </button>
+              )}
+
+              {!pendingDrop.canSwap && !pendingDrop.canReparentToTarget && (
+                <div className="rounded-lg border border-warning-border/60 bg-warning-surface p-3 text-xs text-warning-foreground">
+                  Tidak dapat memindahkan atau menukar{" "}
+                  <span className="font-semibold">
+                    {pendingDrop.source.positionName}
+                  </span>{" "}
+                  dengan bawahannya langsung (
+                  <span className="font-semibold">
+                    {pendingDrop.target.positionName}
+                  </span>
+                  ) karena akan membentuk siklus hierarki.
                 </div>
-              </button>
+              )}
 
               {pendingDrop.source.parentPositionId !== null && (
                 <button
