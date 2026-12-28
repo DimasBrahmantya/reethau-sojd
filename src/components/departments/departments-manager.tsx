@@ -1,0 +1,540 @@
+"use client";
+
+import { useMemo, useRef, useState, useTransition } from "react";
+import {
+  AlertTriangle,
+  Building2,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  createDepartmentAction,
+  deleteDepartmentAction,
+  updateDepartmentAction,
+} from "@/actions/departments";
+import { PageTopbar } from "@/components/layout/page-topbar";
+import { Button } from "@/components/ui/button";
+import {
+  CreatableCombobox,
+  type ComboboxOption,
+} from "@/components/ui/creatable-combobox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import type { DepartmentWithMeta } from "@/lib/queries/departments";
+import { cn } from "@/lib/utils/cn";
+import { formatDateTimeId } from "@/lib/utils/format";
+
+interface DepartmentsManagerProps {
+  departments: DepartmentWithMeta[];
+}
+
+export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<DepartmentWithMeta | null>(
+    null
+  );
+  const [restrictTarget, setRestrictTarget] =
+    useState<DepartmentWithMeta | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const formRef = useRef<HTMLDivElement>(null);
+
+  const filteredDepartments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return departments;
+    return departments.filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        (d.description ?? "").toLowerCase().includes(q)
+    );
+  }, [departments, searchQuery]);
+
+  const departmentNameOptions: ComboboxOption[] = useMemo(
+    () =>
+      departments.map((d) => ({
+        value: d.name,
+        label: d.name,
+        sublabel: `${d.positionCount} jabatan`,
+      })),
+    [departments]
+  );
+
+  const editingDepartment = useMemo(
+    () => departments.find((d) => d.id === editingId) ?? null,
+    [departments, editingId]
+  );
+
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setDescription("");
+    setFieldErrors({});
+  }
+
+  function startCreate() {
+    resetForm();
+    setFeedback(null);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function startEdit(dept: DepartmentWithMeta) {
+    setEditingId(dept.id);
+    setName(dept.name);
+    setDescription(dept.description ?? "");
+    setFieldErrors({});
+    setFeedback(null);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function handleDeleteClick(dept: DepartmentWithMeta) {
+    setFeedback(null);
+    if (dept.positionCount > 0) {
+      setRestrictTarget(dept);
+      return;
+    }
+    setDeleteTarget(dept);
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFeedback(null);
+    setFieldErrors({});
+
+    startTransition(async () => {
+      const result = editingId
+        ? await updateDepartmentAction({
+            id: editingId,
+            name,
+            description,
+          })
+        : await createDepartmentAction({
+            name,
+            description,
+          });
+
+      if (result.success) {
+        setFeedback({
+          type: "success",
+          text: result.message ?? "Data divisi berhasil disimpan.",
+        });
+        resetForm();
+      } else {
+        setFeedback({ type: "error", text: result.error });
+        if (result.fieldErrors) {
+          setFieldErrors(result.fieldErrors);
+        }
+      }
+    });
+  }
+
+  function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setFeedback(null);
+
+    startTransition(async () => {
+      const result = await deleteDepartmentAction({ id: deleteTarget.id });
+      if (result.success) {
+        setFeedback({
+          type: "success",
+          text: result.message ?? "Divisi berhasil dihapus.",
+        });
+        if (editingId === deleteTarget.id) {
+          resetForm();
+        }
+        setDeleteTarget(null);
+      } else {
+        setDeleteTarget(null);
+        setFeedback({ type: "error", text: result.error });
+      }
+    });
+  }
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <PageTopbar
+        title="Manajemen Divisi"
+        subtitle="Kelola master divisi perusahaan. Divisi yang masih digunakan jabatan tidak dapat dihapus."
+        actions={
+          <Button onClick={startCreate} size="sm" className="h-9 px-4">
+            <Plus className="mr-1.5 h-4 w-4" />
+            Tambah Divisi
+          </Button>
+        }
+      />
+
+      <div className="mx-auto w-full max-w-[1188px] space-y-5 px-6 py-7 xl:px-8">
+        {feedback && (
+          <div
+            role="alert"
+            className={cn(
+              "relative flex items-start justify-between gap-3 overflow-hidden rounded-lg border bg-card py-3 pr-4 pl-5",
+              feedback.type === "success"
+                ? "border-primary"
+                : "border-danger-border"
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute inset-y-0 left-0 w-1.5",
+                feedback.type === "success" ? "bg-primary" : "bg-destructive"
+              )}
+            />
+            <div>
+              <p className="font-display text-sm font-bold text-foreground">
+                {feedback.type === "success"
+                  ? "Perubahan Tersimpan"
+                  : "Gagal Memproses"}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600">{feedback.text}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              aria-label="Tutup notifikasi"
+              className="cursor-pointer rounded p-1 text-slate-400 transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_344px]">
+          {/* Left: Divisions Table Card */}
+          <section className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-[15px] font-bold text-foreground">
+                Daftar Divisi ({filteredDepartments.length})
+              </h2>
+              <div className="relative w-full sm:w-[240px]">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama divisi..."
+                  className="h-[34px] bg-background pl-8 text-xs"
+                />
+              </div>
+            </div>
+
+            {departments.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-soft text-primary">
+                  <Building2 className="h-6 w-6" />
+                </div>
+                <h3 className="mt-4 font-display text-[17px] font-bold text-foreground">
+                  Belum Ada Data Divisi
+                </h3>
+                <p className="mt-1.5 max-w-sm text-[13px] leading-5 text-slate-600">
+                  Tambahkan divisi pertama perusahaan untuk mulai menyusun
+                  jabatan dan struktur organisasi.
+                </p>
+                <Button onClick={startCreate} className="mt-5 h-9 px-4">
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Tambah Divisi Pertama
+                </Button>
+              </div>
+            ) : filteredDepartments.length === 0 ? (
+              <div className="px-6 py-10 text-center text-xs text-muted-foreground">
+                Tidak ada divisi yang cocok dengan pencarian &ldquo;
+                {searchQuery}&rdquo;.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-background">
+                    <TableRow className="border-b border-border hover:bg-background">
+                      <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Nama Divisi
+                      </TableHead>
+                      <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Deskripsi
+                      </TableHead>
+                      <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Jabatan
+                      </TableHead>
+                      <TableHead className="px-5 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Aksi
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="divide-y divide-slate-100">
+                    {filteredDepartments.map((dept) => {
+                      const isSelected = editingId === dept.id;
+                      return (
+                        <TableRow
+                          key={dept.id}
+                          className={cn(
+                            "transition-colors",
+                            isSelected
+                              ? "bg-brand-tint hover:bg-brand-tint"
+                              : "bg-card hover:bg-background/60"
+                          )}
+                        >
+                          <TableCell className="px-5 py-3.5 align-top">
+                            <p className="text-sm font-semibold text-foreground">
+                              {dept.name}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              Diperbarui {formatDateTimeId(dept.updated_at)}
+                              {dept.updatedByName
+                                ? ` · ${dept.updatedByName}`
+                                : ""}
+                            </p>
+                          </TableCell>
+                          <TableCell className="max-w-[260px] px-5 py-3.5 align-top text-[13px] whitespace-normal text-slate-600">
+                            {dept.description || (
+                              <span className="text-slate-400">
+                                Belum ada deskripsi
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-5 py-3.5 align-top">
+                            <span className="inline-flex items-center rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-text">
+                              {dept.positionCount} Jabatan
+                            </span>
+                          </TableCell>
+                          <TableCell className="px-5 py-3.5 text-right align-top">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                className="h-7 px-2.5 text-xs"
+                                disabled={isPending}
+                                onClick={() => startEdit(dept)}
+                              >
+                                <Pencil className="mr-1 h-3 w-3" />
+                                Ubah
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger-soft"
+                                size="xs"
+                                className="h-7 px-2.5 text-xs"
+                                disabled={isPending}
+                                onClick={() => handleDeleteClick(dept)}
+                              >
+                                <Trash2 className="mr-1 h-3 w-3" />
+                                Hapus
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </section>
+
+          {/* Right: Division Form Panel (344px per docs/design.md §5.4) */}
+          <aside
+            ref={formRef}
+            className="rounded-xl border border-border bg-card p-5 lg:sticky lg:top-6"
+          >
+            <h2 className="font-display text-base font-bold text-foreground">
+              {editingDepartment ? "Ubah Divisi" : "Form Divisi (Tambah)"}
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {editingDepartment
+                ? `Sedang menyunting: ${editingDepartment.name}`
+                : "Tambahkan divisi baru atau pilih dari daftar untuk melihat nama yang sudah ada."}
+            </p>
+
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="dept-name-combobox"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Nama Divisi <span className="text-destructive">*</span>
+                </Label>
+                <CreatableCombobox
+                  id="dept-name-combobox"
+                  options={departmentNameOptions}
+                  value={name}
+                  onChange={(val) => {
+                    setName(val);
+                    setFieldErrors((prev) => ({ ...prev, name: [] }));
+                  }}
+                  placeholder="Pilih atau ketik nama divisi..."
+                  searchPlaceholder="Cari atau ketik nama divisi baru..."
+                  emptyText="Belum ada divisi dengan nama tersebut."
+                  allowCreate
+                  disabled={isPending}
+                />
+                {fieldErrors.name?.[0] && (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.name[0]}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="dept-description"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Deskripsi Divisi
+                </Label>
+                <Textarea
+                  id="dept-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Ringkasan fungsi atau tanggung jawab divisi..."
+                  rows={4}
+                  maxLength={500}
+                  disabled={isPending}
+                  className="min-h-[96px]"
+                />
+                {fieldErrors.description?.[0] && (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.description[0]}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <Button
+                  type="submit"
+                  disabled={isPending || !name.trim()}
+                  className="h-10 flex-1"
+                >
+                  {isPending && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
+                  {editingDepartment ? "Simpan Perubahan" : "Simpan Divisi"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={resetForm}
+                  disabled={isPending}
+                  className="h-10 px-4"
+                >
+                  Reset
+                </Button>
+              </div>
+            </form>
+          </aside>
+        </div>
+      </div>
+
+      {/* Modal: Error Hapus Divisi (RESTRICT) per docs/design.md §7 */}
+      <Dialog
+        open={Boolean(restrictTarget)}
+        onOpenChange={(open) => !open && setRestrictTarget(null)}
+      >
+        <DialogContent className="border-danger-border sm:max-w-[464px]">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-danger-circle text-destructive">
+              <X className="h-5 w-5" />
+            </div>
+            <DialogHeader className="text-left">
+              <DialogTitle className="font-display text-[17px] font-bold text-danger-title">
+                Tidak Dapat Menghapus Divisi
+              </DialogTitle>
+              <DialogDescription className="text-[13px] leading-5 text-slate-600">
+                Divisi{" "}
+                <span className="font-semibold text-foreground">
+                  {restrictTarget?.name}
+                </span>{" "}
+                masih digunakan oleh{" "}
+                <span className="font-semibold text-foreground">
+                  {restrictTarget?.positionCount} jabatan aktif
+                </span>
+                . Pindahkan atau hapus seluruh jabatan di dalam divisi ini
+                terlebih dahulu (aturan RESTRICT).
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setRestrictTarget(null)}
+            >
+              Mengerti, Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Konfirmasi Hapus Divisi per docs/design.md §7 */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <DialogContent className="sm:max-w-[460px]">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <DialogHeader className="text-left">
+              <DialogTitle className="font-display text-[17px] font-bold text-foreground">
+                Konfirmasi Hapus Divisi
+              </DialogTitle>
+              <DialogDescription className="text-[13px] leading-5 text-slate-600">
+                Anda yakin ingin menghapus divisi{" "}
+                <span className="font-semibold text-foreground">
+                  {deleteTarget?.name}
+                </span>
+                ? Tindakan ini tidak dapat dibatalkan.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteConfirm}
+              disabled={isPending}
+            >
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Ya, Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

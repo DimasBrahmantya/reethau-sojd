@@ -21,6 +21,10 @@ export const metadata: Metadata = {
   title: `Manajemen SO & JD — ${BRANDING_DEFAULTS.companyName}`,
   description:
     "Aplikasi Manajemen Struktur Organisasi dan Job Description PT Reethau Cipta Energi.",
+  icons: {
+    icon: [{ url: "/branding/reethau-mark.svg", type: "image/svg+xml" }],
+    shortcut: "/branding/reethau-mark.svg",
+  },
 };
 
 export default function RootLayout({

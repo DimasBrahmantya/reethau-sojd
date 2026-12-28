@@ -64,6 +64,7 @@ export default async function DashboardPage() {
       description:
         "Lihat hierarki otomatis, zoom, pan, dan klik kotak jabatan untuk membuka Job Description.",
       linkText: "Buka Bagan SO",
+      href: null as string | null,
       icon: GitFork,
       comingSoon: true,
     },
@@ -73,8 +74,9 @@ export default async function DashboardPage() {
         ? "Buat draft baru, publish versi aktif, dan telusuri riwayat versi JD per jabatan."
         : "Baca tujuan jabatan, tanggung jawab, wewenang, dan kualifikasi dari seluruh JD aktif.",
       linkText: isAdmin ? "Buka Job Description" : "Buka Daftar JD",
+      href: "/job-descriptions",
       icon: FileText,
-      comingSoon: true,
+      comingSoon: false,
     },
     {
       title: isAdmin
@@ -83,6 +85,7 @@ export default async function DashboardPage() {
       description:
         "Pratinjau A4 (SO Landscape & JD Portrait) lengkap header perusahaan dan area tanda tangan.",
       linkText: "Buka Halaman Export",
+      href: null as string | null,
       icon: Download,
       comingSoon: true,
     },
@@ -170,14 +173,14 @@ export default async function DashboardPage() {
                   {draftJdCount} Draft JD · {vacantPositions} Posisi Kosong
                 </p>
                 <p className="mt-1 text-xs text-brand-soft/90">
-                  Kelola akun pengguna pada fase ini; master data SO &amp; JD
-                  akan dibuka pada Phase 4.
+                  Tinjau draft Job Description yang menunggu publikasi atau
+                  lengkapi pemegang pada jabatan kosong.
                 </p>
                 <Link
-                  href="/users"
+                  href="/job-descriptions"
                   className="mt-3 inline-flex h-[30px] items-center rounded-md bg-brand-accent px-3 text-xs font-semibold text-brand-dark transition-opacity hover:opacity-90"
                 >
-                  Kelola Akun &amp; Role
+                  Tinjau &amp; Publish Draft JD
                 </Link>
               </div>
             </div>
@@ -241,6 +244,28 @@ export default async function DashboardPage() {
           <div className="grid gap-5 md:grid-cols-3">
             {quickCards.map((card) => {
               const Icon = card.icon;
+              if (card.href) {
+                return (
+                  <Link
+                    key={card.title}
+                    href={card.href}
+                    className="flex min-h-[160px] flex-col justify-between rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/60 hover:bg-brand-tint/40"
+                  >
+                    <div>
+                      <Icon className="h-5 w-5 text-primary" />
+                      <h3 className="mt-3 text-[15px] font-bold text-foreground">
+                        {card.title}
+                      </h3>
+                      <p className="mt-1.5 text-[13px] leading-[19px] text-muted-foreground">
+                        {card.description}
+                      </p>
+                    </div>
+                    <p className="mt-4 text-[13px] font-semibold text-primary">
+                      {card.linkText} →
+                    </p>
+                  </Link>
+                );
+              }
               return (
                 <div
                   key={card.title}
@@ -249,7 +274,7 @@ export default async function DashboardPage() {
                       ? "Akan tersedia pada fase berikutnya"
                       : undefined
                   }
-                  className="flex min-h-[160px] flex-col justify-between rounded-xl border border-border bg-card p-5"
+                  className="flex min-h-[160px] flex-col justify-between rounded-xl border border-border bg-card p-5 opacity-80"
                 >
                   <div>
                     <Icon className="h-5 w-5 text-primary" />
@@ -260,7 +285,7 @@ export default async function DashboardPage() {
                       {card.description}
                     </p>
                   </div>
-                  <p className="mt-4 text-[13px] font-semibold text-primary">
+                  <p className="mt-4 text-[13px] font-semibold text-primary/70">
                     {card.linkText}
                   </p>
                 </div>
@@ -339,12 +364,12 @@ export default async function DashboardPage() {
                             </span>
                           </td>
                           <td className="px-6 text-right">
-                            <span
-                              title="Tersedia pada Phase 4"
-                              className="text-[13px] font-medium text-primary/60"
+                            <Link
+                              href="/departments"
+                              className="text-[13px] font-semibold text-primary hover:underline"
                             >
                               Kelola
-                            </span>
+                            </Link>
                           </td>
                         </tr>
                       );
