@@ -358,14 +358,11 @@ function OrgChartCanvas({
                 <Link href="/positions">Kelola Jabatan</Link>
               </Button>
             )}
-            <Button
-              size="sm"
-              className="h-9 gap-1.5"
-              disabled
-              title="Export Bagan SO tersedia pada Phase 6"
-            >
-              <Download className="h-4 w-4" />
-              Export Bagan SO
+            <Button asChild size="sm" className="h-9 gap-1.5">
+              <Link href="/export?type=so">
+                <Download className="h-4 w-4" />
+                Export Bagan SO
+              </Link>
             </Button>
           </div>
         }

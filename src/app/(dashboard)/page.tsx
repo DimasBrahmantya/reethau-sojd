@@ -85,9 +85,9 @@ export default async function DashboardPage() {
       description:
         "Pratinjau A4 (SO Landscape & JD Portrait) lengkap header perusahaan dan area tanda tangan.",
       linkText: "Buka Halaman Export",
-      href: null as string | null,
+      href: "/export",
       icon: Download,
-      comingSoon: true,
+      comingSoon: false,
     },
   ];
 

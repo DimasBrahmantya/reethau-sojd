@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Eye,
   FileText,
   History,
@@ -229,20 +230,44 @@ export function JobDescriptionsManager({
         }
         actions={
           isAdmin ? (
-            selectedBundle ? (
-              <Button
-                onClick={openCreateDraft}
-                size="sm"
-                className="h-9 px-4"
-              >
-                <Plus className="mr-1.5 h-4 w-4" />
-                Buat Draft Baru
-              </Button>
-            ) : undefined
+            <div className="flex items-center gap-2">
+              {selectedBundle?.activeJd && (
+                <Button asChild variant="outline" size="sm" className="h-9 px-3.5">
+                  <Link
+                    href={`/export?type=jd&positionId=${encodeURIComponent(selectedBundle.positionId)}`}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" />
+                    Export JD Ini
+                  </Link>
+                </Button>
+              )}
+              {selectedBundle && (
+                <Button
+                  onClick={openCreateDraft}
+                  size="sm"
+                  className="h-9 px-4"
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Buat Draft Baru
+                </Button>
+              )}
+            </div>
           ) : (
-            <span className="inline-flex h-[30px] items-center rounded-md border border-input bg-secondary px-3 text-xs font-medium text-secondary-foreground">
-              Mode Hanya Lihat &amp; Export
-            </span>
+            <div className="flex items-center gap-2">
+              {selectedBundle?.activeJd && (
+                <Button asChild size="sm" className="h-9 px-3.5">
+                  <Link
+                    href={`/export?type=jd&positionId=${encodeURIComponent(selectedBundle.positionId)}`}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" />
+                    Export JD Ini
+                  </Link>
+                </Button>
+              )}
+              <span className="inline-flex h-[30px] items-center rounded-md border border-input bg-secondary px-3 text-xs font-medium text-secondary-foreground">
+                Mode Hanya Lihat &amp; Export
+              </span>
+            </div>
           )
         }
       />

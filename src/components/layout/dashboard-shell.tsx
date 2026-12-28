@@ -49,13 +49,13 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         { href: "/positions", label: "Jabatan & Pemegang", shortLabel: "Jabatan", icon: Briefcase, implemented: true },
         { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
         { href: "/job-descriptions", label: "Job Description", shortLabel: "JD", icon: FileText, implemented: true },
-        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: false },
+        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
       ]
     : [
         { href: "/", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, implemented: true },
         { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
         { href: "/job-descriptions", label: "Job Description Aktif", shortLabel: "JD Aktif", icon: FileText, implemented: true },
-        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: false },
+        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
       ];
 
   const adminNavItems: NavItem[] = isAdmin
