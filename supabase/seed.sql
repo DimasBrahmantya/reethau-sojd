@@ -15,6 +15,6 @@ values (
   'PT Reethau Cipta Energi',
   'Jl. Darmawangsa Raya No. 8, Kebayoran Baru, Jakarta Selatan 12160',
   null,
-  '#1B7A4A'
+  '#007941'
 )
 on conflict (id) do nothing;

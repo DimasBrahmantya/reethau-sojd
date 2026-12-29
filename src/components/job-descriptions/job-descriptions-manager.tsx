@@ -40,7 +40,10 @@ import { cn } from "@/lib/utils/cn";
 import { formatDateId, formatDateTimeId } from "@/lib/utils/format";
 import {
   normalizeCompetencies,
+  normalizeMercerIpeProfile,
   normalizePerformanceIndicators,
+  normalizeResponsibilities,
+  normalizeWorkRelationships,
 } from "@/types/database";
 
 interface JobDescriptionsManagerProps {
@@ -449,6 +452,18 @@ export function JobDescriptionsManager({
                       {selectedBundle.grade}
                     </span>
                   )}
+                  {normalizeMercerIpeProfile(
+                    displayedVersion?.mercer_ipe_profile
+                  )?.positionClass && (
+                    <span className="rounded border border-primary/30 bg-brand-tint px-2 py-0.5 text-xs font-semibold text-brand-dark">
+                      Mercer{" "}
+                      {
+                        normalizeMercerIpeProfile(
+                          displayedVersion?.mercer_ipe_profile
+                        )?.positionClass
+                      }
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-[13px] text-slate-600">
                   Divisi:{" "}
@@ -595,35 +610,114 @@ export function JobDescriptionsManager({
                       </div>
                     ) : (
                       <div className="space-y-6">
-                        {/* 1. Tujuan Jabatan */}
+                        {/* 1. Position Purpose */}
                         <div>
                           <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                            1. Tujuan Jabatan
+                            1. Tujuan Jabatan{" "}
+                            <span className="font-normal text-muted-foreground normal-case">
+                              (Position Purpose)
+                            </span>
                           </h3>
                           <p className="mt-2 text-[13px] leading-[21px] whitespace-pre-line text-slate-700">
                             {displayedVersion.job_purpose}
                           </p>
                         </div>
 
-                        {/* 2. Tugas & Tanggung Jawab */}
-                        <div>
+                        {/* 2. Job Dimensions (Impact) */}
+                        {displayedVersion.job_dimensions &&
+                          displayedVersion.job_dimensions.length > 0 && (
+                            <div className="border-t border-border pt-5">
+                              <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                                2. Dimensi &amp; Ruang Lingkup Jabatan{" "}
+                                <span className="font-normal text-muted-foreground normal-case">
+                                  (Job Dimensions)
+                                </span>
+                              </h3>
+                              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
+                                {displayedVersion.job_dimensions.map(
+                                  (item, idx) => (
+                                    <li key={idx}>{item}</li>
+                                  )
+                                )}
+                              </ul>
+                            </div>
+                          )}
+
+                        {/* 3. Key Accountabilities */}
+                        <div className="border-t border-border pt-5">
                           <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                            2. Tugas &amp; Tanggung Jawab Utama
+                            3. Tanggung Jawab Utama{" "}
+                            <span className="font-normal text-muted-foreground normal-case">
+                              (Key Accountabilities)
+                            </span>
                           </h3>
-                          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
-                            {displayedVersion.responsibilities.map(
-                              (item, idx) => (
-                                <li key={idx}>{item}</li>
-                              )
-                            )}
-                          </ul>
+                          {(() => {
+                            const items = normalizeResponsibilities(
+                              displayedVersion.responsibilities
+                            );
+                            const hasStructured = items.some(
+                              (it) => it.area || it.output
+                            );
+                            if (!hasStructured) {
+                              return (
+                                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
+                                  {items.map((item, idx) => (
+                                    <li key={idx}>{item.description}</li>
+                                  ))}
+                                </ul>
+                              );
+                            }
+                            return (
+                              <div className="mt-2.5 overflow-x-auto rounded-lg border border-border">
+                                <table className="w-full text-left text-xs">
+                                  <thead className="bg-brand-soft/60 text-brand-dark">
+                                    <tr>
+                                      <th className="w-8 px-3 py-2 font-semibold">
+                                        No
+                                      </th>
+                                      <th className="w-[22%] px-3 py-2 font-semibold">
+                                        Area / KRA
+                                      </th>
+                                      <th className="px-3 py-2 font-semibold">
+                                        Tanggung Jawab Utama
+                                      </th>
+                                      <th className="w-[26%] px-3 py-2 font-semibold">
+                                        Output / Hasil Akhir
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border bg-card text-[13px] text-slate-700">
+                                    {items.map((item, idx) => (
+                                      <tr key={idx}>
+                                        <td className="px-3 py-2 align-top text-xs font-medium text-muted-foreground">
+                                          {idx + 1}
+                                        </td>
+                                        <td className="px-3 py-2 align-top font-semibold text-foreground">
+                                          {item.area || "-"}
+                                        </td>
+                                        <td className="px-3 py-2 align-top leading-5">
+                                          {item.description}
+                                        </td>
+                                        <td className="px-3 py-2 align-top text-slate-600">
+                                          {item.output || "-"}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            );
+                          })()}
                         </div>
 
-                        {/* 3 & 4: 2-Column Grid */}
+                        {/* 4 & 5: Authority & Key Challenges */}
                         <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
                           <div>
                             <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                              3. Wewenang
+                              4. Wewenang{" "}
+                              <span className="font-normal text-muted-foreground normal-case">
+                                (Authority)
+                              </span>
                             </h3>
                             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
                               {displayedVersion.authorities.map((item, idx) => (
@@ -634,7 +728,107 @@ export function JobDescriptionsManager({
 
                           <div>
                             <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                              4. Kualifikasi Jabatan
+                              5. Tantangan Utama &amp; Pemecahan Masalah{" "}
+                              <span className="font-normal text-muted-foreground normal-case">
+                                (Key Challenges)
+                              </span>
+                            </h3>
+                            {displayedVersion.key_challenges &&
+                            displayedVersion.key_challenges.length > 0 ? (
+                              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
+                                {displayedVersion.key_challenges.map(
+                                  (item, idx) => (
+                                    <li key={idx}>{item}</li>
+                                  )
+                                )}
+                              </ul>
+                            ) : (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                Belum dicatat (opsional).
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 6. Working Relationships (Communication) */}
+                        <div className="border-t border-border pt-5">
+                          <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                            6. Hubungan Kerja &amp; Komunikasi{" "}
+                            <span className="font-normal text-muted-foreground normal-case">
+                              (Working Relationships)
+                            </span>
+                          </h3>
+                          {(() => {
+                            const rels = normalizeWorkRelationships(
+                              displayedVersion.work_relationships
+                            );
+                            return (
+                              <div className="mt-2.5 grid gap-5 text-[13px] leading-[20px] text-slate-700 md:grid-cols-2">
+                                <div>
+                                  <p className="text-xs font-semibold text-foreground">
+                                    Internal
+                                  </p>
+                                  {rels.internal.length > 0 ? (
+                                    <ul className="mt-1.5 list-disc space-y-1.5 pl-5">
+                                      {rels.internal.map((item, idx) => (
+                                        <li key={idx}>
+                                          <span className="font-medium text-foreground">
+                                            {item.party}
+                                          </span>
+                                          {item.purpose && (
+                                            <span className="text-slate-600">
+                                              {" "}
+                                              — {item.purpose}
+                                            </span>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      -
+                                    </p>
+                                  )}
+                                </div>
+                                <div>
+                                  <p className="text-xs font-semibold text-foreground">
+                                    Eksternal
+                                  </p>
+                                  {rels.external.length > 0 ? (
+                                    <ul className="mt-1.5 list-disc space-y-1.5 pl-5">
+                                      {rels.external.map((item, idx) => (
+                                        <li key={idx}>
+                                          <span className="font-medium text-foreground">
+                                            {item.party}
+                                          </span>
+                                          {item.purpose && (
+                                            <span className="text-slate-600">
+                                              {" "}
+                                              — {item.purpose}
+                                            </span>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      -
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </div>
+
+                        {/* 7. Job Specifications & Competencies (Knowledge) */}
+                        <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
+                          <div>
+                            <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                              7. Kualifikasi &amp; Spesifikasi Jabatan{" "}
+                              <span className="font-normal text-muted-foreground normal-case">
+                                (Job Specifications)
+                              </span>
                             </h3>
                             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
                               {displayedVersion.qualifications.map(
@@ -644,59 +838,62 @@ export function JobDescriptionsManager({
                               )}
                             </ul>
                           </div>
+
+                          <div>
+                            <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                              Klasifikasi Kompetensi{" "}
+                              <span className="font-normal text-muted-foreground normal-case">
+                                (Competencies)
+                              </span>
+                            </h3>
+                            {(() => {
+                              const comp = normalizeCompetencies(
+                                displayedVersion.competencies
+                              );
+                              if (!comp) {
+                                return (
+                                  <p className="mt-2 text-xs text-muted-foreground">
+                                    Belum ada klasifikasi kompetensi tercatat.
+                                  </p>
+                                );
+                              }
+                              return (
+                                <div className="mt-2 space-y-2 text-[13px] text-slate-700">
+                                  {comp.core.length > 0 && (
+                                    <p>
+                                      <span className="font-semibold text-foreground">
+                                        Inti (Core):
+                                      </span>{" "}
+                                      {comp.core.join(", ")}
+                                    </p>
+                                  )}
+                                  {comp.managerial.length > 0 && (
+                                    <p>
+                                      <span className="font-semibold text-foreground">
+                                        Manajerial:
+                                      </span>{" "}
+                                      {comp.managerial.join(", ")}
+                                    </p>
+                                  )}
+                                  {comp.technical.length > 0 && (
+                                    <p>
+                                      <span className="font-semibold text-foreground">
+                                        Teknis:
+                                      </span>{" "}
+                                      {comp.technical.join(", ")}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
                         </div>
 
-                        {/* 5 & 6: 2-Column Grid */}
+                        {/* 8 & 9: KPI & Working Conditions */}
                         <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
                           <div>
                             <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                              5. Hubungan Kerja (Internal &amp; Eksternal)
-                            </h3>
-                            <div className="mt-2 space-y-3 text-[13px] leading-[20px] text-slate-700">
-                              <div>
-                                <p className="text-xs font-semibold text-foreground">
-                                  Internal
-                                </p>
-                                {displayedVersion.work_relationships.internal
-                                  .length > 0 ? (
-                                  <ul className="mt-1 list-disc space-y-1 pl-5">
-                                    {displayedVersion.work_relationships.internal.map(
-                                      (item, idx) => (
-                                        <li key={idx}>{item}</li>
-                                      )
-                                    )}
-                                  </ul>
-                                ) : (
-                                  <p className="mt-0.5 text-xs text-muted-foreground">
-                                    -
-                                  </p>
-                                )}
-                              </div>
-                              <div>
-                                <p className="text-xs font-semibold text-foreground">
-                                  Eksternal
-                                </p>
-                                {displayedVersion.work_relationships.external
-                                  .length > 0 ? (
-                                  <ul className="mt-1 list-disc space-y-1 pl-5">
-                                    {displayedVersion.work_relationships.external.map(
-                                      (item, idx) => (
-                                        <li key={idx}>{item}</li>
-                                      )
-                                    )}
-                                  </ul>
-                                ) : (
-                                  <p className="mt-0.5 text-xs text-muted-foreground">
-                                    -
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div>
-                            <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                              6. Indikator Kinerja (KPI)
+                              8. Indikator Kinerja (KPI)
                             </h3>
                             {(() => {
                               const kpiList = normalizePerformanceIndicators(
@@ -705,8 +902,8 @@ export function JobDescriptionsManager({
                               if (kpiList.length === 0) {
                                 return (
                                   <p className="mt-2 text-xs text-muted-foreground">
-                                    Tidak ada indikator kinerja tercatat (bagian
-                                    ini otomatis disembunyikan saat cetak).
+                                    Tidak ada indikator kinerja tercatat (otomatis
+                                    disembunyikan saat cetak).
                                   </p>
                                 );
                               }
@@ -726,69 +923,65 @@ export function JobDescriptionsManager({
                               );
                             })()}
                           </div>
+
+                          <div>
+                            <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
+                              9. Kondisi Kerja &amp; Risiko{" "}
+                              <span className="font-normal text-muted-foreground normal-case">
+                                (Working Conditions)
+                              </span>
+                            </h3>
+                            {displayedVersion.working_conditions ? (
+                              <p className="mt-2 text-[13px] leading-[20px] whitespace-pre-line text-slate-700">
+                                {displayedVersion.working_conditions}
+                              </p>
+                            ) : (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                Belum dicatat (opsional).
+                              </p>
+                            )}
+                          </div>
                         </div>
 
-                        {/* Optional Corporate Sections: Job Dimensions & Competencies */}
-                        {((displayedVersion.job_dimensions &&
-                          displayedVersion.job_dimensions.length > 0) ||
-                          normalizeCompetencies(displayedVersion.competencies)) && (
-                          <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
-                            {displayedVersion.job_dimensions &&
-                              displayedVersion.job_dimensions.length > 0 && (
-                                <div>
-                                  <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                                    Dimensi Jabatan
-                                  </h3>
-                                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-[20px] text-slate-700">
-                                    {displayedVersion.job_dimensions.map(
-                                      (item, idx) => (
-                                        <li key={idx}>{item}</li>
-                                      )
-                                    )}
-                                  </ul>
-                                </div>
-                              )}
-                            {(() => {
-                              const comp = normalizeCompetencies(
-                                displayedVersion.competencies
-                              );
-                              if (!comp) return null;
-                              return (
-                                <div>
-                                  <h3 className="text-[13px] font-bold tracking-wide text-brand-dark uppercase">
-                                    Klasifikasi Kompetensi
-                                  </h3>
-                                  <div className="mt-2 space-y-2 text-[13px] text-slate-700">
-                                    {comp.core.length > 0 && (
-                                      <p>
-                                        <span className="font-semibold text-foreground">
-                                          Inti (Core):
-                                        </span>{" "}
-                                        {comp.core.join(", ")}
+                        {/* Mercer IPE Evaluation Profile (Option B) */}
+                        {(() => {
+                          const ipe = normalizeMercerIpeProfile(
+                            displayedVersion.mercer_ipe_profile
+                          );
+                          if (!ipe) return null;
+                          const rows: Array<[string, string | null | undefined]> = [
+                            ["Position Class (PC)", ipe.positionClass],
+                            ["Impact (Dampak)", ipe.impact],
+                            ["Communication (Komunikasi)", ipe.communication],
+                            ["Innovation (Inovasi)", ipe.innovation],
+                            ["Knowledge (Pengetahuan)", ipe.knowledge],
+                            ["Risk / Environment (Risiko)", ipe.risk],
+                          ];
+                          return (
+                            <div className="rounded-xl border border-primary/30 bg-brand-tint/40 p-4">
+                              <h3 className="text-xs font-bold tracking-wide text-brand-dark uppercase">
+                                Profil Evaluasi Mercer IPE (Mercer IPE Profile)
+                              </h3>
+                              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                {rows
+                                  .filter(([, val]) => Boolean(val))
+                                  .map(([label, val]) => (
+                                    <div
+                                      key={label}
+                                      className="rounded-lg border border-border bg-card px-3 py-2"
+                                    >
+                                      <p className="text-[11px] font-semibold text-brand-dark">
+                                        {label}
                                       </p>
-                                    )}
-                                    {comp.managerial.length > 0 && (
-                                      <p>
-                                        <span className="font-semibold text-foreground">
-                                          Manajerial:
-                                        </span>{" "}
-                                        {comp.managerial.join(", ")}
+                                      <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                                        {val}
                                       </p>
-                                    )}
-                                    {comp.technical.length > 0 && (
-                                      <p>
-                                        <span className="font-semibold text-foreground">
-                                          Teknis:
-                                        </span>{" "}
-                                        {comp.technical.join(", ")}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        )}
+                                    </div>
+                                  ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Standard Company HSE / Compliance Block (auto-attached) */}
                         {selectedBundle.standardHseClause && (

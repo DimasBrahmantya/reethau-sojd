@@ -60,6 +60,8 @@ export async function createDepartmentAction(
       .insert({
         code: parsed.data.code,
         name: parsed.data.name,
+        unit_type: parsed.data.unitType,
+        parent_id: parsed.data.parentId,
         description: parsed.data.description,
         created_by: admin.id,
         updated_by: admin.id,
@@ -124,11 +126,21 @@ export async function updateDepartmentAction(
       };
     }
 
+    if (parsed.data.parentId && parsed.data.parentId === parsed.data.id) {
+      return {
+        success: false,
+        error: "Unit tidak boleh menjadi induk bagi dirinya sendiri.",
+        fieldErrors: { parentId: ["Induk unit tidak boleh unit ini sendiri."] },
+      };
+    }
+
     const { data, error } = await supabase
       .from("departments")
       .update({
         code: parsed.data.code,
         name: parsed.data.name,
+        unit_type: parsed.data.unitType,
+        parent_id: parsed.data.parentId,
         description: parsed.data.description,
         updated_by: admin.id,
       })

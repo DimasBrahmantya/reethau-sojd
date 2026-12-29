@@ -35,12 +35,10 @@ export default async function LoginPage() {
       <div className="relative z-10 w-full max-w-[440px]">
         <div className="rounded-2xl border border-border bg-card p-8 sm:p-10">
           <div className="flex flex-col items-center text-center">
-            <ReethauLogo className="h-14 w-12" />
-            <h1 className="mt-2.5 font-display text-[28px] font-extrabold leading-tight tracking-tight text-brand-dark">
-              {BRANDING_DEFAULTS.shortName}
-            </h1>
-            <p className="mt-1 text-[11px] font-medium tracking-[0.28em] text-slate-600 uppercase">
-              {BRANDING_DEFAULTS.tagline}
+            <ReethauLogo className="h-20 w-auto" />
+            <h1 className="sr-only">{BRANDING_DEFAULTS.companyName}</h1>
+            <p className="mt-3 text-xs font-medium tracking-[0.18em] text-slate-500 uppercase">
+              {BRANDING_DEFAULTS.appSubtitle}
             </p>
           </div>
 

@@ -160,6 +160,65 @@ describe("Job Description Validators", () => {
     }
   });
 
+  it("accepts structured Mercer IPE JD fields and normalizes empty profile to null", () => {
+    const res = createJobDescriptionDraftSchema.safeParse({
+      ...validPayload,
+      responsibilities: [
+        {
+          area: "Operasi Pembangkit",
+          description: "Memastikan keandalan operasi harian",
+          output: "Availability >= 95%",
+        },
+        { area: "", description: "Tugas rutin tanpa area", output: "" },
+      ],
+      keyChallenges: ["Optimalisasi biaya pemeliharaan tanpa menurunkan K3", "  "],
+      workRelationships: {
+        internal: [{ party: "Direksi", purpose: "Pelaporan strategis bulanan" }],
+        external: [{ party: "PLN", purpose: "Koordinasi jaringan & PPA" }],
+      },
+      workingConditions: "70% kantor, 30% kunjungan lapangan ke site.",
+      mercerIpeProfile: {
+        positionClass: "PC 52",
+        impact: "Operational — berdampak langsung pada kinerja divisi",
+        communication: "Influence — negosiasi lintas divisi & mitra",
+        innovation: "Improve — perbaikan prosedur operasi",
+        knowledge: "Specialized + Team Management",
+        risk: "Moderate — paparan area pembangkit",
+      },
+    });
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.responsibilities).toEqual([
+        {
+          area: "Operasi Pembangkit",
+          description: "Memastikan keandalan operasi harian",
+          output: "Availability >= 95%",
+        },
+        "Tugas rutin tanpa area",
+      ]);
+      expect(res.data.keyChallenges).toEqual([
+        "Optimalisasi biaya pemeliharaan tanpa menurunkan K3",
+      ]);
+      expect(res.data.mercerIpeProfile?.positionClass).toBe("PC 52");
+    }
+
+    const emptyIpe = createJobDescriptionDraftSchema.safeParse({
+      ...validPayload,
+      mercerIpeProfile: {
+        positionClass: "  ",
+        impact: "",
+        communication: "",
+        innovation: "",
+        knowledge: "",
+        risk: "",
+      },
+    });
+    expect(emptyIpe.success).toBe(true);
+    if (emptyIpe.success) {
+      expect(emptyIpe.data.mercerIpeProfile).toBeNull();
+    }
+  });
+
   it("rejects empty mandatory lists and invalid date format", () => {
     expect(
       createJobDescriptionDraftSchema.safeParse({

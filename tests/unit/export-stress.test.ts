@@ -74,6 +74,11 @@ function makeJd(
     job_dimensions: longContent
       ? ["Mengelola anggaran operasional & 3 unit pembangkit energi bersih"]
       : null,
+    key_challenges: longContent
+      ? [
+          "Menyeimbangkan keandalan pasokan energi dengan efisiensi biaya pemeliharaan.",
+        ]
+      : null,
     qualifications,
     competencies: longContent
       ? {
@@ -84,10 +89,20 @@ function makeJd(
       : null,
     work_relationships: {
       internal: longContent
-        ? ["Direksi", "Divisi Keuangan & Akuntansi", "Divisi HRGA", "Divisi Engineering"]
+        ? [
+            { party: "Direksi", purpose: "Pelaporan kinerja & persetujuan strategis" },
+            "Divisi Keuangan & Akuntansi",
+            "Divisi HRGA",
+            "Divisi Engineering",
+          ]
         : ["Direksi"],
       external: longContent
-        ? ["PLN", "Kementerian ESDM", "Vendor EPC & O&M", "Auditor K3 & Lingkungan"]
+        ? [
+            { party: "PLN", purpose: "Koordinasi operasi & perjanjian jual beli listrik" },
+            "Kementerian ESDM",
+            "Vendor EPC & O&M",
+            "Auditor K3 & Lingkungan",
+          ]
         : ["Mitra Operasional"],
     },
     performance_indicators: longContent
@@ -98,6 +113,19 @@ function makeJd(
           { indicator: "Ketepatan pelaporan regulasi", metric: "Bulanan" },
         ]
       : [{ indicator: "Pencapaian rencana kerja unit", metric: null }],
+    working_conditions: longContent
+      ? "70% kantor (Head Office), 30% kunjungan lapangan ke site pembangkit dengan standar APD K3."
+      : null,
+    mercer_ipe_profile: longContent
+      ? {
+          positionClass: "PC 54",
+          impact: "Operational / Contributory",
+          communication: "Influence — lintas divisi & regulator",
+          innovation: "Improve — optimalisasi prosedur pembangkit",
+          knowledge: "Specialized Engineering + Management",
+          risk: "Moderate — area fasilitas pembangkit",
+        }
+      : null,
     document_code: code,
     effective_date: "2026-01-15",
     next_review_date: "2027-01-15",

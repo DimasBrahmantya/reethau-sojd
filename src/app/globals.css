@@ -9,15 +9,15 @@
  * Update --brand-primary here to adjust primary brand color globally.
  */
 :root {
-  --brand-primary: #007643;
-  --brand-primary-dark: #004D2B;
-  --brand-primary-darker: #003B21;
-  --brand-primary-soft: #E6F4EC;
-  --brand-primary-text: #005C34;
-  --brand-primary-muted: #A8DFB5;
-  --brand-surface-tint: #F2FAF5;
-  --brand-secondary: #46AC6A;
-  --brand-accent: #62B54E;
+  --brand-primary: #007941;
+  --brand-primary-dark: #004F2A;
+  --brand-primary-darker: #003D20;
+  --brand-primary-soft: #E6F5EE;
+  --brand-primary-text: #005E32;
+  --brand-primary-muted: #A3DFC3;
+  --brand-surface-tint: #F2FAF6;
+  --brand-secondary: #00A262;
+  --brand-accent: #4BAB48;
   --brand-primary-foreground: #FFFFFF;
 
   --status-warning: #D97706;
@@ -45,7 +45,7 @@
   --muted: #F1F5F9;
   --muted-foreground: #64748B;
   --accent: var(--brand-primary-soft);
-  --accent-foreground: #005C34;
+  --accent-foreground: #005E32;
   --destructive: var(--status-danger);
   --destructive-foreground: #FFFFFF;
   --border: #E2E8F0;

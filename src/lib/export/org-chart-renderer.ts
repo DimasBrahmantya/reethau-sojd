@@ -12,6 +12,7 @@ import {
   selectJdOrgChartPositions,
   type OrgChartSvgOptions,
 } from "./org-chart-svg";
+import { loadCompanyLogoPng } from "./template-config";
 import type { RenderedChartImage } from "./types";
 
 function renderSvgToPngBuffer(
@@ -68,10 +69,24 @@ export interface RenderedOrgChartBundle {
 export function renderOrgChartImages(
   positions: OrgChartPositionItem[],
   departments: OrgChartDepartmentItem[],
-  options: OrgChartSvgOptions
+  options: OrgChartSvgOptions & { logoPath?: string | null }
 ): RenderedOrgChartBundle {
+  let resolvedOptions: OrgChartSvgOptions = options;
+  if (options.sheetFrame && !options.sheetFrame.logoHref) {
+    const logoBuf = loadCompanyLogoPng(options.logoPath ?? null);
+    if (logoBuf) {
+      resolvedOptions = {
+        ...options,
+        sheetFrame: {
+          ...options.sheetFrame,
+          logoHref: `data:image/png;base64,${logoBuf.toString("base64")}`,
+        },
+      };
+    }
+  }
+
   const fullTree = buildOrgChartTree(positions, departments);
-  const fullSvg = buildOrgChartSvgFromTree(fullTree, options);
+  const fullSvg = buildOrgChartSvgFromTree(fullTree, resolvedOptions);
   const fullPng = renderSvgToPngBuffer(fullSvg.svg, fullSvg.width);
 
   const overview: RenderedChartImage = {
@@ -84,9 +99,9 @@ export function renderOrgChartImages(
 
   const branchCharts: RenderedChartImage[] = [];
 
-  // Split into readable sub-branch pages when the full chart is large
+  // Split into readable sub-branch pages only when the full chart is very large
   const isLargeChart =
-    fullTree.flatNodes.length > 18 || fullSvg.width > 2200 || fullSvg.height > 1500;
+    fullTree.flatNodes.length > 45 || fullSvg.width > 3600 || fullSvg.height > 2000;
 
   if (isLargeChart && fullTree.roots.length > 0) {
     for (const root of fullTree.roots) {

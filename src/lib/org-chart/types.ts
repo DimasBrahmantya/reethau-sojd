@@ -84,9 +84,18 @@ export interface PositionedOrgNode {
   height: number;
 }
 
+export interface OrgChartGradeBand {
+  label: string;
+  gradeNumber: number;
+  yTop: number;
+  yBottom: number;
+  labelY: number;
+}
+
 export interface OrgChartLayoutResult {
   nodes: PositionedOrgNode[];
   edges: OrgChartGraphEdge[];
+  gradeBands: OrgChartGradeBand[];
   width: number;
   height: number;
 }

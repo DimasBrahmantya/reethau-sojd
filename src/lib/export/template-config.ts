@@ -106,7 +106,14 @@ export function stripHash(hex: string): string {
 export function resolveExportBranding(
   settings: Partial<CompanySettingsRow> | null | undefined
 ): ExportBranding {
-  const rawPrimary = settings?.primary_color?.trim() || BRANDING_DEFAULTS.primaryColor;
+  const storedPrimary = settings?.primary_color?.trim() || "";
+  const isLegacyDefault =
+    !storedPrimary ||
+    storedPrimary.toUpperCase() === "#007643" ||
+    storedPrimary.toUpperCase() === "#1B7A4A";
+  const rawPrimary = isLegacyDefault
+    ? BRANDING_DEFAULTS.primaryColor
+    : storedPrimary;
   const isDefaultPrimary =
     rawPrimary.toUpperCase() === BRANDING_DEFAULTS.primaryColor.toUpperCase();
 
@@ -154,14 +161,14 @@ export function computeDefaultNextReviewDate(
 }
 
 export const DEPARTMENT_PALETTE = [
-  "#007643", // Reethau Emerald
+  "#007941", // Hijau Zamrud
+  "#00A262", // Hijau Giok
+  "#4BAB48", // Hijau Daun
   "#0369A1", // Sky Blue
   "#7C3AED", // Violet
   "#B45309", // Amber
   "#0F766E", // Teal
   "#BE123C", // Rose
-  "#4338CA", // Indigo
-  "#4D7C0F", // Lime
 ] as const;
 
 export function getDepartmentAccentColor(index: number): string {
@@ -173,7 +180,7 @@ export function getDepartmentAccentColor(index: number): string {
  */
 export function getSignatureColumns(branding: ExportBranding): SignatureColumn[] {
   return [
-    { label: "Dibuat oleh,", name: branding.preparedBy },
+    { label: "Disusun oleh,", name: branding.preparedBy },
     { label: "Diperiksa oleh,", name: branding.reviewedBy },
     { label: "Disetujui oleh,", name: branding.approvedBy },
   ];

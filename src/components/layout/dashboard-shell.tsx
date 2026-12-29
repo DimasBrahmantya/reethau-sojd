@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   GitFork,
+  IdCard,
   LayoutDashboard,
   LogOut,
   PanelLeftClose,
@@ -86,8 +87,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   const mainNavItems: NavItem[] = isAdmin
     ? [
         { href: "/", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, implemented: true },
-        { href: "/departments", label: "Divisi", shortLabel: "Divisi", icon: Building2, implemented: true },
+        { href: "/departments", label: "Direktorat & Divisi", shortLabel: "Unit Org", icon: Building2, implemented: true },
         { href: "/positions", label: "Jabatan & Pemegang", shortLabel: "Jabatan", icon: Briefcase, implemented: true },
+        { href: "/employees", label: "Data Karyawan", shortLabel: "Karyawan", icon: IdCard, implemented: true },
         { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
         { href: "/job-descriptions", label: "Job Description", shortLabel: "JD", icon: FileText, implemented: true },
         { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
@@ -185,7 +187,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background xl:flex-row">
-      {/* Desktop Sidebar — collapsible 248px / 72px #004D2B */}
+      {/* Desktop Sidebar — collapsible 248px / 72px #004F2A */}
       <aside
         className={cn(
           "hidden shrink-0 flex-col border-r border-brand-darker bg-brand-dark text-white transition-[width] duration-200 ease-out xl:sticky xl:top-0 xl:flex xl:h-screen",
@@ -207,16 +209,16 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
               collapsed ? "justify-center" : "gap-2.5 pl-1"
             )}
           >
-            <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center">
-              <ReethauLogo className="h-[34px] w-[30px]" />
-            </div>
+            <ReethauLogo
+              className={collapsed ? "h-6 w-auto" : "h-8 w-auto"}
+            />
             {!collapsed && (
               <div className="min-w-0">
-                <p className="truncate text-[13px] font-semibold leading-tight text-white">
-                  {BRANDING_DEFAULTS.companyName}
-                </p>
-                <p className="mt-0.5 truncate text-[11px] text-brand-muted">
+                <p className="truncate text-[12px] font-semibold leading-tight text-white">
                   {BRANDING_DEFAULTS.appSubtitle}
+                </p>
+                <p className="mt-0.5 truncate text-[10px] text-brand-muted">
+                  {BRANDING_DEFAULTS.companyName}
                 </p>
               </div>
             )}
@@ -331,7 +333,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       {/* Tablet & Mobile Top Navigation Bar — 66px #FFFFFF per docs/design.md §3.2 */}
       <header className="sticky top-0 z-30 flex min-h-[66px] flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6 xl:hidden">
         <Link href="/" className="flex items-center gap-2.5">
-          <ReethauLogo className="h-8 w-7" />
+          <ReethauLogo className="h-8 w-auto" />
           <span className="font-display text-[15px] font-bold tracking-tight text-foreground">
             {BRANDING_DEFAULTS.companyName}{" "}
             <span className="hidden font-sans text-xs font-medium text-muted-foreground sm:inline">

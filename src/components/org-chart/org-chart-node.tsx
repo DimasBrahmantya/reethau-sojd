@@ -3,7 +3,10 @@
 import { memo } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { AlertTriangle, FileText } from "lucide-react";
-import type { OrgChartTreeNode } from "@/lib/org-chart/types";
+import type {
+  OrgChartGradeBand,
+  OrgChartTreeNode,
+} from "@/lib/org-chart/types";
 import { cn } from "@/lib/utils/cn";
 
 export interface OrgFlowNodeData extends Record<string, unknown> {
@@ -17,7 +20,70 @@ export interface OrgFlowNodeData extends Record<string, unknown> {
   onOpenJd: (positionId: string) => void;
 }
 
+export interface GradeBandsNodeData extends Record<string, unknown> {
+  gradeBands: OrgChartGradeBand[];
+  width: number;
+  height: number;
+}
+
 export type OrgFlowNode = Node<OrgFlowNodeData, "orgNode">;
+export type GradeBandsFlowNode = Node<GradeBandsNodeData, "gradeBands">;
+
+function GradeBandsNodeComponent({ data }: NodeProps<GradeBandsFlowNode>) {
+  const { gradeBands, width, height } = data;
+  if (gradeBands.length === 0) return null;
+
+  return (
+    <div
+      style={{ width, height }}
+      className="pointer-events-none relative select-none"
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        className="overflow-visible"
+      >
+        {gradeBands.map((band, idx) => (
+          <g key={band.label}>
+            <line
+              x1={12}
+              y1={band.yTop}
+              x2={width - 12}
+              y2={band.yTop}
+              stroke="#64748B"
+              strokeWidth={1.25}
+              strokeDasharray="2 5"
+            />
+            <text
+              x={22}
+              y={band.labelY + 4}
+              fontSize={12}
+              fontWeight={600}
+              fill="#334155"
+              fontFamily="var(--font-inter), system-ui, sans-serif"
+            >
+              {band.label}
+            </text>
+            {idx === gradeBands.length - 1 && (
+              <line
+                x1={12}
+                y1={band.yBottom}
+                x2={width - 12}
+                y2={band.yBottom}
+                stroke="#64748B"
+                strokeWidth={1.25}
+                strokeDasharray="2 5"
+              />
+            )}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+export const GradeBandsNode = memo(GradeBandsNodeComponent);
 
 function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
   const {
@@ -30,11 +96,7 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
     isMatched,
     onOpenJd,
   } = data;
-  const { item, depth, hasError } = treeNode;
-
-  const isRoot = depth === 0;
-  const isLevel2 = depth === 1;
-  const isCompact = depth >= 2;
+  const { item, hasError } = treeNode;
   const isAssistant = item.nodeType === "assistant";
 
   const targetPos = rankdir === "LR" ? Position.Left : Position.Top;
@@ -42,19 +104,14 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
 
   const displayedHolders = item.holderNames.slice(0, 3);
   const extraHoldersCount = Math.max(0, item.holderNames.length - 3);
-
-  const jdHint = item.activeJdVersion
-    ? `JD Aktif v${item.activeJdVersion} · Klik buka JD`
-    : isAdmin && item.draftJdVersion
-      ? `Draft JD v${item.draftJdVersion} · Klik kelola JD`
-      : "Belum ada JD aktif";
-
+  const hasMultipleHolders = item.holderNames.length > 1;
   const canOpenJd = isAdmin || item.activeJdVersion !== null;
 
   return (
     <div
       role="button"
       tabIndex={0}
+      title={`${item.positionName}${item.departmentName ? ` · ${item.departmentName}` : ""}${item.grade ? ` · ${item.grade}` : ""}`}
       onKeyDown={(e) => {
         if ((e.key === "Enter" || e.key === " ") && canOpenJd) {
           e.preventDefault();
@@ -62,189 +119,87 @@ function OrgChartNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
         }
       }}
       className={cn(
-        "group relative flex h-full w-full flex-col overflow-visible rounded-[10px] border text-left transition-all duration-150 select-none",
+        "group relative flex h-full w-full flex-col items-center justify-center rounded-[4px] border px-2.5 py-2 text-center transition-all duration-150 select-none",
         isDraggable
           ? "cursor-grab active:cursor-grabbing"
           : canOpenJd
             ? "cursor-pointer"
             : "cursor-default",
-        // Base border & background per tier (docs/design.md §5.6)
         hasError
-          ? "border-destructive bg-danger-soft/50"
+          ? "border-destructive bg-danger-soft/70"
           : isDropTarget
-            ? "border-primary bg-brand-tint ring-2 ring-primary ring-offset-2"
+            ? "border-primary bg-brand-soft ring-2 ring-primary ring-offset-2"
             : selected || isMatched
-              ? "border-primary bg-brand-tint"
-              : item.isVacant
-                ? "border-warning-border bg-card hover:border-warning"
-                : isRoot
-                  ? "border-brand-dark bg-card hover:border-primary"
-                  : isAssistant
-                    ? "border-dashed border-sky-400 bg-sky-50/40 hover:border-sky-600"
-                    : "border-input bg-card hover:border-primary/70",
-        isDimmed && "opacity-35"
+              ? "border-primary bg-[#CBE9D6] ring-2 ring-primary/40"
+              : isAssistant
+                ? "border-dashed border-sky-600 bg-sky-50 hover:border-sky-700"
+                : "border-slate-800 bg-[#DCEEE3] hover:border-primary hover:bg-[#CFE8D8]",
+        isDimmed && "opacity-30"
       )}
     >
-      {/* Root inverted green triangle marker per docs/design.md §2.5 & §5.6 */}
-      {isRoot && !hasError && rankdir === "TB" && (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 12"
-          className="pointer-events-none absolute -top-3.5 left-1/2 h-3 w-4 -translate-x-1/2"
-        >
-          <polygon points="0,0 16,0 8,12" fill="var(--brand-accent)" />
-        </svg>
-      )}
-
-      {/* Top accent bar for Root and Level 2 */}
-      {(isRoot || isLevel2) && (
-        <div
-          className={cn(
-            "h-[6px] w-full shrink-0 rounded-t-[9px]",
-            hasError
-              ? "bg-destructive"
-              : isRoot
-                ? "bg-brand-dark"
-                : item.isVacant
-                  ? "bg-warning"
-                  : selected || isMatched
-                    ? "bg-brand-secondary"
-                    : "bg-brand-accent"
-          )}
-        />
-      )}
-
       {/* Invalid structure badge */}
       {hasError && (
         <span
           title="Struktur hierarki atau divisi pada node ini tidak valid"
-          className="absolute -top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-danger-border bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-destructive"
+          className="absolute -top-2.5 right-1.5 inline-flex items-center gap-0.5 rounded-full border border-danger-border bg-danger-soft px-1.5 py-0.5 text-[9px] font-bold text-destructive"
         >
-          <AlertTriangle className="h-3 w-3" />
-          Tidak Valid
+          <AlertTriangle className="h-2.5 w-2.5" />
+          Invalid
         </span>
       )}
 
-      {/* Card Body */}
-      <div
-        className={cn(
-          "flex flex-1 flex-col justify-between",
-          isCompact ? "px-3.5 py-2.5" : "px-4 py-3"
-        )}
-      >
-        <div>
-          {/* Department label + optional Assistant / Multi-holder badges */}
-          <div className="flex items-center justify-between gap-1.5">
-            <p
-              className={cn(
-                "truncate font-bold tracking-wider uppercase",
-                isRoot
-                  ? "text-[11px] text-primary"
-                  : isLevel2
-                    ? "text-[10px] text-primary/90"
-                    : "text-[10px] text-muted-foreground"
-              )}
-            >
-              {item.departmentName ?? "Divisi Tidak Valid"}
-            </p>
-            <div className="flex shrink-0 items-center gap-1">
-              {isAssistant && (
-                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-sky-700 uppercase">
-                  Asisten
-                </span>
-              )}
-              {item.holderNames.length > 1 && (
-                <span
-                  title={`${item.holderNames.length} pemegang jabatan`}
-                  className="rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand-text tabular-nums"
-                >
-                  {item.holderNames.length}
-                </span>
-              )}
-            </div>
-          </div>
+      {/* Subtle active JD indicator on top-right corner */}
+      {!hasError && item.activeJdVersion !== null && (
+        <span
+          title={`Buka JD Aktif v${item.activeJdVersion}`}
+          className="absolute -top-2 right-1.5 inline-flex items-center gap-0.5 rounded bg-primary px-1.5 py-0.25 text-[9px] font-semibold text-white shadow-xs"
+        >
+          <FileText className="h-2.5 w-2.5" />v{item.activeJdVersion}
+        </span>
+      )}
 
-          {/* Position title */}
-          <p
-            className={cn(
-              "mt-0.5 line-clamp-2 leading-snug font-bold text-foreground",
-              isRoot
-                ? "font-display text-[15px]"
-                : isLevel2
-                  ? "text-[14px]"
-                  : "text-[13px]"
-            )}
-          >
-            {item.positionName}
+      {/* Holder name(s) or red Vacant label (Reethau SO model) */}
+      <div className="w-full space-y-0.5">
+        {item.isVacant ? (
+          <p className="text-[11px] font-bold leading-tight text-red-600">
+            Vacant
           </p>
-        </div>
-
-        {/* Holder(s) or Kosong pill */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-          {item.isVacant ? (
-            <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-foreground">
-              Kosong
-            </span>
-          ) : (
-            <div className="min-w-0 flex-1 space-y-0.5">
-              {displayedHolders.map((name, idx) => (
-                <p
-                  key={`${item.positionId}-h-${idx}`}
-                  className={cn(
-                    "truncate text-slate-600",
-                    isCompact ? "text-[11.5px]" : "text-[12.5px]"
-                  )}
-                >
-                  {name}
-                </p>
-              ))}
-              {extraHoldersCount > 0 && (
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  +{extraHoldersCount} pemegang lainnya
-                </p>
-              )}
-            </div>
-          )}
-
-          {isCompact && item.activeJdVersion !== null && (
-            <span
-              title={`Buka JD Aktif v${item.activeJdVersion}`}
-              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-text"
-            >
-              <FileText className="h-2.5 w-2.5" />v{item.activeJdVersion}
-            </span>
-          )}
-        </div>
-
-        {/* JD Click Hint on Level 2 (and Root when JD exists) */}
-        {isLevel2 && (
-          <p
-            className={cn(
-              "mt-2 truncate border-t border-border/70 pt-1.5 text-[11px] font-medium",
-              selected || isMatched
-                ? "text-primary"
-                : item.activeJdVersion
-                  ? "text-muted-foreground group-hover:text-primary"
-                  : "text-slate-400"
+        ) : (
+          <>
+            {displayedHolders.map((name, idx) => (
+              <p
+                key={`${item.positionId}-h-${idx}`}
+                className="truncate text-[11px] font-bold leading-tight text-slate-900"
+              >
+                {hasMultipleHolders ? `${idx + 1}. ${name}` : name}
+              </p>
+            ))}
+            {extraHoldersCount > 0 && (
+              <p className="text-[10px] font-semibold leading-tight text-brand-text">
+                +{extraHoldersCount} lainnya
+              </p>
             )}
-          >
-            {jdHint}
-          </p>
+          </>
         )}
+
+        {/* Position Title */}
+        <p className="line-clamp-2 text-[10.5px] font-normal leading-tight text-slate-800">
+          {item.positionName}
+        </p>
       </div>
 
-      {/* Handles for orthogonal connectors */}
+      {/* Handles for crisp orthogonal connectors */}
       <Handle
         type="target"
         position={targetPos}
         isConnectable={false}
-        className="!h-2 !w-2 !border-0 !bg-slate-400 !opacity-0"
+        className="!h-1.5 !w-1.5 !border-0 !bg-transparent !opacity-0"
       />
       <Handle
         type="source"
         position={sourcePos}
         isConnectable={false}
-        className="!h-2 !w-2 !border-0 !bg-slate-400 !opacity-0"
+        className="!h-1.5 !w-1.5 !border-0 !bg-transparent !opacity-0"
       />
     </div>
   );

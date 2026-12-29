@@ -2,8 +2,13 @@ import "server-only";
 
 import ExcelJS from "exceljs";
 import {
+  formatResponsibilityText,
+  formatWorkRelationshipText,
   normalizeCompetencies,
+  normalizeMercerIpeProfile,
   normalizePerformanceIndicators,
+  normalizeResponsibilities,
+  normalizeWorkRelationships,
 } from "@/types/database";
 import { renderOrgChartImages } from "./org-chart-renderer";
 import {
@@ -65,17 +70,21 @@ function applyCompanyHeaderRows(
   totalCols: number
 ): number {
   const lastCol = columnLetter(totalCols);
-  const titleStartCol = logoImageId !== null ? "B" : "A";
+  const colAWidth = sheet.getColumn(1).width ?? 8.43;
+  const spanTwoColsForLogo =
+    logoImageId !== null && colAWidth < 12 && totalCols >= 3;
+  const titleStartCol =
+    logoImageId === null ? "A" : spanTwoColsForLogo ? "C" : "B";
 
   sheet.mergeCells(`${titleStartCol}1:${lastCol}1`);
   sheet.mergeCells(`${titleStartCol}2:${lastCol}2`);
   sheet.mergeCells(`A3:${lastCol}3`);
 
   if (logoImageId !== null) {
-    sheet.mergeCells("A1:A2");
+    sheet.mergeCells(spanTwoColsForLogo ? "A1:B2" : "A1:A2");
     sheet.addImage(logoImageId, {
       tl: { col: 0.12, row: 0.12 },
-      ext: { width: 34, height: 34 },
+      ext: { width: 68, height: 32 },
     });
   }
 
@@ -240,40 +249,17 @@ function buildOrgChartSheet(
   logoImageId: number | null,
   exportedLabel: string
 ) {
+  void logoImageId;
   const sheet = workbook.addWorksheet("Struktur Organisasi", {
     views: [{ showGridLines: false }],
   });
 
-  const totalCols = 9;
+  const totalCols = 10;
   for (let i = 1; i <= totalCols; i++) {
-    sheet.getColumn(i).width = i === 1 ? 8 : 16;
+    sheet.getColumn(i).width = 16;
   }
 
-  const { headcountSummary, branding } = snapshot;
-  const soVersionPrefix = [
-    branding.soVersion,
-    branding.soEffectiveDate
-      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  const startRow = applyCompanyHeaderRows(
-    sheet,
-    workbook,
-    snapshot.branding,
-    logoImageId,
-    "STRUKTUR ORGANISASI PERUSAHAAN",
-    [
-      soVersionPrefix,
-      `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong · ${headcountSummary.totalHolders} Pemegang)`,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    exportedLabel,
-    totalCols
-  );
+  const { branding } = snapshot;
 
   const chartBundle = renderOrgChartImages(
     snapshot.orgPositions,
@@ -281,7 +267,16 @@ function buildOrgChartSheet(
     {
       showHolders: options.showHolders,
       rankdir: options.rankdir,
-      branding: snapshot.branding,
+      branding,
+      logoPath: branding.logoPath,
+      sheetFrame: {
+        title: "STRUKTUR ORGANISASI",
+        documentNumber: branding.soVersion,
+        effectiveDateLabel: branding.soEffectiveDate
+          ? formatExportDate(branding.soEffectiveDate)
+          : exportedLabel,
+        includeSignatures: options.includeSignatures,
+      },
     }
   );
 
@@ -291,32 +286,25 @@ function buildOrgChartSheet(
     extension: "png",
   });
 
-  // Fit org chart into A4 Landscape image area (~960 x 430 px)
-  const maxW = 940;
-  const maxH = options.includeSignatures ? 410 : 510;
+  // Fit official framed Reethau SO sheet into A4 Landscape image area
+  const maxW = 1040;
+  const maxH = 620;
   const scale = Math.min(
     maxW / Math.max(chartBundle.overview.width, 1),
     maxH / Math.max(chartBundle.overview.height, 1)
   );
-  const imgW = Math.max(240, Math.round(chartBundle.overview.width * scale));
-  const imgH = Math.max(140, Math.round(chartBundle.overview.height * scale));
+  const imgW = Math.max(320, Math.round(chartBundle.overview.width * scale));
+  const imgH = Math.max(200, Math.round(chartBundle.overview.height * scale));
 
-  // Reserve explicit rows for the image height (~20px per row)
-  const imgRows = Math.max(16, Math.ceil(imgH / 20));
-  for (let r = startRow; r < startRow + imgRows; r++) {
+  const imgRows = Math.max(24, Math.ceil(imgH / 20));
+  for (let r = 1; r <= imgRows; r++) {
     sheet.getRow(r).height = 15;
   }
 
   sheet.addImage(chartImgId, {
-    tl: { col: 0.15, row: startRow - 1 + 0.15 },
+    tl: { col: 0.1, row: 0.1 },
     ext: { width: imgW, height: imgH },
   });
-
-  let lastRow = startRow + imgRows;
-  if (options.includeSignatures) {
-    sheet.getRow(lastRow).height = 10;
-    lastRow = appendSignatureBlock(sheet, snapshot.branding, lastRow + 1, totalCols);
-  }
 
   sheet.pageSetup = {
     paperSize: 9, // A4
@@ -326,8 +314,15 @@ function buildOrgChartSheet(
     fitToHeight: 1,
     horizontalCentered: true,
     pageOrder: "downThenOver",
-    margins: EXPORT_PAPER.marginExcelLandscape,
-    printArea: `A1:${columnLetter(totalCols)}${lastRow}`,
+    margins: {
+      top: 0.25,
+      right: 0.25,
+      bottom: 0.35,
+      left: 0.25,
+      header: 0.15,
+      footer: 0.2,
+    },
+    printArea: `A1:${columnLetter(totalCols)}${imgRows}`,
   };
 
   sheet.headerFooter = {
@@ -581,6 +576,8 @@ function buildJobDescriptionsSheet(
     const nextReviewStr =
       jd.next_review_date ?? computeDefaultNextReviewDate(jd.effective_date);
 
+    const ipeProfile = normalizeMercerIpeProfile(jd.mercer_ipe_profile);
+
     // Identity rows (2 pairs per row)
     const idPairs: Array<[string, string, string, string]> = [
       ["Divisi", pos.departmentName, "Kode Dokumen", jd.document_code || "-"],
@@ -599,8 +596,10 @@ function buildJobDescriptionsSheet(
       [
         "Bawahan Langsung",
         directReportsDisplay,
-        "Grade / Lokasi",
-        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+        "Grade / PC / Lokasi",
+        [pos.grade, ipeProfile?.positionClass, pos.workLocation]
+          .filter(Boolean)
+          .join(" · ") || "-",
       ],
     ];
     if (pos.functionalParentName) {
@@ -658,37 +657,61 @@ function buildJobDescriptionsSheet(
       rowIdx++;
     }
 
-    // 6 JD sections
+    // Mercer IPE JD sections
+    const workRels = normalizeWorkRelationships(jd.work_relationships);
     const workRelText = [
       "Internal:",
-      formatNumbered(jd.work_relationships?.internal ?? [], "Tidak ada."),
+      formatNumbered(
+        workRels.internal.map(formatWorkRelationshipText),
+        "Tidak ada."
+      ),
       "",
       "Eksternal:",
-      formatNumbered(jd.work_relationships?.external ?? [], "Tidak ada."),
+      formatNumbered(
+        workRels.external.map(formatWorkRelationshipText),
+        "Tidak ada."
+      ),
     ].join("\n");
 
     let secNum = 1;
     const sections: Array<[string, string]> = [
-      [`${secNum++}. Tujuan Jabatan`, jd.job_purpose || "-"],
-      [
-        `${secNum++}. Tugas & Tanggung Jawab Utama`,
-        formatNumbered(jd.responsibilities, "Belum ada tugas yang dicatat."),
-      ],
-      [
-        `${secNum++}. Wewenang`,
-        formatNumbered(jd.authorities, "Belum ada wewenang yang dicatat."),
-      ],
+      [`${secNum++}. Tujuan Jabatan (Position Purpose)`, jd.job_purpose || "-"],
     ];
 
     if (jd.job_dimensions && jd.job_dimensions.length > 0) {
       sections.push([
-        `${secNum++}. Dimensi Jabatan`,
+        `${secNum++}. Dimensi Jabatan (Job Dimensions)`,
         formatNumbered(jd.job_dimensions),
       ]);
     }
 
+    sections.push(
+      [
+        `${secNum++}. Tanggung Jawab Utama (Key Accountabilities)`,
+        formatNumbered(
+          normalizeResponsibilities(jd.responsibilities).map(
+            formatResponsibilityText
+          ),
+          "Belum ada tugas yang dicatat."
+        ),
+      ],
+      [
+        `${secNum++}. Wewenang (Authority)`,
+        formatNumbered(jd.authorities, "Belum ada wewenang yang dicatat."),
+      ]
+    );
+
+    if (jd.key_challenges && jd.key_challenges.length > 0) {
+      sections.push([
+        `${secNum++}. Tantangan Utama (Key Challenges)`,
+        formatNumbered(jd.key_challenges),
+      ]);
+    }
+
+    sections.push([`${secNum++}. Hubungan Kerja (Relationships)`, workRelText]);
+
     sections.push([
-      `${secNum++}. Kualifikasi Jabatan`,
+      `${secNum++}. Kualifikasi & Spesifikasi (Specifications)`,
       formatNumbered(jd.qualifications, "Belum ada kualifikasi yang dicatat."),
     ]);
 
@@ -700,8 +723,6 @@ function buildJobDescriptionsSheet(
       if (comp.technical.length > 0) lines.push(`Teknis: ${comp.technical.join(", ")}`);
       sections.push([`${secNum++}. Klasifikasi Kompetensi`, lines.join("\n")]);
     }
-
-    sections.push([`${secNum++}. Hubungan Kerja`, workRelText]);
 
     const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
     if (kpiItems.length > 0) {
@@ -715,11 +736,35 @@ function buildJobDescriptionsSheet(
       ]);
     }
 
+    if (jd.working_conditions) {
+      sections.push([
+        `${secNum++}. Kondisi Kerja & Risiko`,
+        jd.working_conditions,
+      ]);
+    }
+
     if (snapshot.branding.standardHseClause) {
       sections.push([
         `${secNum++}. K3L / HSE & Kepatuhan`,
         snapshot.branding.standardHseClause,
       ]);
+    }
+
+    if (options.includeMercerIpe !== false && ipeProfile) {
+      const ipeLines: string[] = [];
+      if (ipeProfile.positionClass)
+        ipeLines.push(`Position Class (PC): ${ipeProfile.positionClass}`);
+      if (ipeProfile.impact) ipeLines.push(`Impact: ${ipeProfile.impact}`);
+      if (ipeProfile.communication)
+        ipeLines.push(`Communication: ${ipeProfile.communication}`);
+      if (ipeProfile.innovation)
+        ipeLines.push(`Innovation: ${ipeProfile.innovation}`);
+      if (ipeProfile.knowledge)
+        ipeLines.push(`Knowledge: ${ipeProfile.knowledge}`);
+      if (ipeProfile.risk) ipeLines.push(`Risk: ${ipeProfile.risk}`);
+      if (ipeLines.length > 0) {
+        sections.push(["Profil Evaluasi Mercer IPE", ipeLines.join("\n")]);
+      }
     }
 
     if (pos.revisionHistory.length > 0) {

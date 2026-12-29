@@ -82,6 +82,7 @@ export function ExportStudio({
   });
   const [showHolders, setShowHolders] = useState(true);
   const [includeSignatures, setIncludeSignatures] = useState(true);
+  const [includeMercerIpe, setIncludeMercerIpe] = useState(true);
   const [rankdir, setRankdir] = useState<ExportRankdir>("TB");
 
   const [brandingDialogOpen, setBrandingDialogOpen] = useState(false);
@@ -157,6 +158,7 @@ export function ExportStudio({
           positionId: docType === "jd" ? selectedPositionId : undefined,
           showHolders,
           includeSignatures,
+          includeMercerIpe,
           rankdir,
         }),
       });
@@ -463,6 +465,18 @@ export function ExportStudio({
                 <span>Sertakan Blok Tanda Tangan (3 Kolom)</span>
               </label>
 
+              {(docType === "jd" || docType === "bundle") && (
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={includeMercerIpe}
+                    onChange={(e) => setIncludeMercerIpe(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  <span>Sertakan Profil Evaluasi Mercer IPE</span>
+                </label>
+              )}
+
               {(docType === "so" || docType === "bundle") && (
                 <div className="space-y-1.5 pt-1">
                   <p className="text-[11px] font-semibold text-slate-600">
@@ -530,6 +544,7 @@ export function ExportStudio({
             totalActiveJds={activeJdPositions.length}
             showHolders={showHolders}
             includeSignatures={includeSignatures}
+            includeMercerIpe={includeMercerIpe}
             rankdir={rankdir}
             exportedLabel={exportedLabel}
           />

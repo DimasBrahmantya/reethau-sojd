@@ -137,7 +137,7 @@ export function BrandingSettingsDialog({
               <input
                 type="color"
                 aria-label="Pilih warna utama"
-                value={/^#[0-9A-Fa-f]{6}$/.test(primaryColor) ? primaryColor : "#007643"}
+                value={/^#[0-9A-Fa-f]{6}$/.test(primaryColor) ? primaryColor : "#007941"}
                 onChange={(e) => setPrimaryColor(e.target.value.toUpperCase())}
                 disabled={isPending}
                 className="h-9 w-12 cursor-pointer rounded-md border border-input bg-card p-1"
@@ -146,13 +146,13 @@ export function BrandingSettingsDialog({
                 id="branding-color"
                 value={primaryColor}
                 onChange={(e) => setPrimaryColor(e.target.value)}
-                placeholder="#007643"
+                placeholder="#007941"
                 required
                 disabled={isPending}
                 className="h-9 max-w-[140px] font-mono text-[13px]"
               />
               <span className="text-[11px] text-muted-foreground">
-                Default Reethau: #007643
+                Default Reethau: #007941
               </span>
             </div>
           </div>
@@ -238,7 +238,7 @@ export function BrandingSettingsDialog({
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="sig-prepared" className="text-[11px] font-semibold">
-                  Dibuat oleh
+                  Disusun oleh
                 </Label>
                 <Input
                   id="sig-prepared"

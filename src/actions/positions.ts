@@ -7,11 +7,13 @@ import { mapPostgresError } from "@/lib/utils/postgres-errors";
 import {
   createPositionSchema,
   deletePositionSchema,
+  reorderPositionsSchema,
   reparentPositionSchema,
   swapPositionOrderSchema,
   updatePositionSchema,
   type CreatePositionInput,
   type DeletePositionInput,
+  type ReorderPositionsInput,
   type ReparentPositionInput,
   type SwapPositionOrderInput,
   type UpdatePositionInput,
@@ -22,6 +24,7 @@ function revalidateMasterPaths() {
   revalidatePath("/");
   revalidatePath("/departments");
   revalidatePath("/positions");
+  revalidatePath("/employees");
   revalidatePath("/org-chart");
   revalidatePath("/job-descriptions");
 }
@@ -562,6 +565,406 @@ export async function swapPositionOrderAction(
     return {
       success: false,
       error: "Terjadi kesalahan saat menukar urutan jabatan.",
+    };
+  }
+}
+
+export async function reorderPositionsAction(
+  input: ReorderPositionsInput
+): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    const parsed = reorderPositionsSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: "Data urutan jabatan tidak valid.",
+      };
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.orderedIds));
+    if (uniqueIds.length !== parsed.data.orderedIds.length) {
+      return {
+        success: false,
+        error: "Daftar urutan jabatan mengandung duplikat.",
+      };
+    }
+
+    const supabase = await createClient();
+    const updates = uniqueIds.map((id, idx) =>
+      supabase
+        .from("positions")
+        .update({ sort_order: (idx + 1) * 10, updated_by: admin.id })
+        .eq("id", id)
+    );
+
+    const results = await Promise.all(updates);
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        success: false,
+        error: mapPostgresError(failed.error, "Gagal menyimpan urutan jabatan."),
+      };
+    }
+
+    revalidateMasterPaths();
+    return {
+      success: true,
+      message: "Urutan jabatan berhasil diperbarui dan disinkronkan ke Bagan SO.",
+    };
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return { success: false, error: err.message };
+    }
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat menyimpan urutan jabatan.",
+    };
+  }
+}
+
+export interface ImportedPositionRow {
+  employeeCode?: string | null;
+  fullName?: string | null;
+  positionName: string;
+  positionCode?: string | null;
+  departmentName?: string | null;
+  unitType?: string | null;
+  grade?: string | null;
+  parentPositionName?: string | null;
+  workLocation?: string | null;
+  customFields?: Record<string, string> | null;
+}
+
+export interface ImportPositionsExcelOptions {
+  importLogId?: string | null;
+  mapping?: Record<string, string> | null;
+}
+
+export interface ImportPositionsExcelSummary {
+  departmentsCreated: number;
+  positionsCreated: number;
+  positionsUpdated: number;
+  employeesCreated: number;
+  employeesUpdated: number;
+  skipped: number;
+}
+
+function normalizeImportedUnitType(
+  raw: string | null | undefined
+): "direktorat" | "divisi" | "departemen" {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v.includes("direktorat") || v === "dir") return "direktorat";
+  if (v.includes("departemen") || v.includes("dept")) return "departemen";
+  return "divisi";
+}
+
+export async function importPositionsExcelAction(
+  rows: ImportedPositionRow[],
+  options?: ImportPositionsExcelOptions
+): Promise<ActionResult<ImportPositionsExcelSummary>> {
+  try {
+    const admin = await requireAdmin();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return {
+        success: false,
+        error: "Tidak ada baris data yang dipilih untuk diimpor.",
+      };
+    }
+
+    const supabase = await createClient();
+
+    // Load current master data
+    const [deptsRes, posRes, empRes] = await Promise.all([
+      supabase.from("departments").select("id, code, name, unit_type"),
+      supabase.from("positions").select("id, code, name, department_id, parent_position_id"),
+      supabase.from("employees").select("id, position_id, employee_code, full_name"),
+    ]);
+
+    if (deptsRes.error || posRes.error || empRes.error) {
+      return {
+        success: false,
+        error: "Gagal memuat data master sebelum proses import.",
+      };
+    }
+
+    const deptByName = new Map(
+      (deptsRes.data ?? []).map((d) => [d.name.trim().toLowerCase(), d])
+    );
+    const defaultDept =
+      (deptsRes.data ?? []).find((d) => d.name.toLowerCase() !== "direksi") ??
+      (deptsRes.data ?? [])[0] ??
+      null;
+
+    const posByCode = new Map<string, { id: string; name: string }>();
+    const posByName = new Map<string, { id: string; name: string }>();
+    for (const p of posRes.data ?? []) {
+      if (p.code) posByCode.set(p.code.trim().toUpperCase(), { id: p.id, name: p.name });
+      posByName.set(p.name.trim().toLowerCase(), { id: p.id, name: p.name });
+    }
+
+    const empByCode = new Map<
+      string,
+      { id: string; position_id: string; full_name: string }
+    >();
+    const empByPosAndName = new Map<
+      string,
+      { id: string; employee_code: string | null }
+    >();
+    for (const e of empRes.data ?? []) {
+      if (e.employee_code) {
+        empByCode.set(e.employee_code.trim().toUpperCase(), {
+          id: e.id,
+          position_id: e.position_id,
+          full_name: e.full_name,
+        });
+      }
+      empByPosAndName.set(
+        `${e.position_id}::${e.full_name.trim().toLowerCase()}`,
+        { id: e.id, employee_code: e.employee_code ?? null }
+      );
+    }
+
+    const summary: ImportPositionsExcelSummary = {
+      departmentsCreated: 0,
+      positionsCreated: 0,
+      positionsUpdated: 0,
+      employeesCreated: 0,
+      employeesUpdated: 0,
+      skipped: 0,
+    };
+
+    const pendingParentLinks: Array<{ posId: string; parentName: string }> = [];
+
+    for (const raw of rows) {
+      const posName = (raw.positionName ?? "").trim();
+      if (posName.length < 2) {
+        summary.skipped++;
+        continue;
+      }
+
+      // 1. Resolve or create department
+      let deptId = defaultDept?.id ?? null;
+      const rawDeptName = (raw.departmentName ?? "").trim();
+      if (rawDeptName.length >= 2) {
+        const existingDept = deptByName.get(rawDeptName.toLowerCase());
+        if (existingDept) {
+          deptId = existingDept.id;
+        } else {
+          const { data: newDept, error: dErr } = await supabase
+            .from("departments")
+            .insert({
+              name: rawDeptName,
+              unit_type: normalizeImportedUnitType(raw.unitType),
+              created_by: admin.id,
+              updated_by: admin.id,
+            })
+            .select("id, code, name, unit_type")
+            .single();
+          if (!dErr && newDept) {
+            deptByName.set(rawDeptName.toLowerCase(), newDept);
+            deptId = newDept.id;
+            summary.departmentsCreated++;
+          }
+        }
+      }
+
+      if (!deptId) {
+        summary.skipped++;
+        continue;
+      }
+
+      // 2. Upsert position
+      const cleanCode = (raw.positionCode ?? "").trim().toUpperCase() || null;
+      const cleanGrade = (raw.grade ?? "").trim() || null;
+      const cleanLoc = (raw.workLocation ?? "").trim() || null;
+
+      const existingPos =
+        (cleanCode ? posByCode.get(cleanCode) : undefined) ??
+        posByName.get(posName.toLowerCase());
+
+      let posId: string;
+      if (existingPos) {
+        posId = existingPos.id;
+        const patch: Record<string, unknown> = { updated_by: admin.id };
+        if (cleanGrade) patch.grade = cleanGrade;
+        if (cleanLoc) patch.work_location = cleanLoc;
+        if (rawDeptName.length >= 2) patch.department_id = deptId;
+        if (Object.keys(patch).length > 1) {
+          const { error: upErr } = await supabase
+            .from("positions")
+            .update(patch)
+            .eq("id", posId);
+          if (!upErr) summary.positionsUpdated++;
+        }
+      } else {
+        const { data: createdPos, error: cErr } = await supabase
+          .from("positions")
+          .insert({
+            code: cleanCode,
+            name: posName,
+            department_id: deptId,
+            grade: cleanGrade,
+            work_location: cleanLoc,
+            node_type: "structural",
+            sort_order: 0,
+            created_by: admin.id,
+            updated_by: admin.id,
+          })
+          .select("id, name")
+          .single();
+        if (cErr || !createdPos) {
+          summary.skipped++;
+          continue;
+        }
+        posId = createdPos.id;
+        if (cleanCode) posByCode.set(cleanCode, createdPos);
+        posByName.set(posName.toLowerCase(), createdPos);
+        summary.positionsCreated++;
+      }
+
+      const parentName = (raw.parentPositionName ?? "").trim();
+      if (parentName.length >= 2) {
+        pendingParentLinks.push({ posId, parentName });
+      }
+
+      // 3. Upsert employee (holder) if fullName provided
+      const fullName = (raw.fullName ?? "").trim();
+      const empCode = (raw.employeeCode ?? "").trim().toUpperCase() || null;
+      const cleanCustomFields: Record<string, string> = {};
+      if (raw.customFields && typeof raw.customFields === "object") {
+        for (const [k, v] of Object.entries(raw.customFields)) {
+          const cleanV = String(v ?? "").trim();
+          if (k.trim() && cleanV.length > 0) {
+            cleanCustomFields[k.trim()] = cleanV;
+          }
+        }
+      }
+      const hasCustomFields = Object.keys(cleanCustomFields).length > 0;
+
+      if (
+        fullName.length >= 2 &&
+        fullName.toLowerCase() !== "vacant" &&
+        fullName.toLowerCase() !== "kosong" &&
+        fullName.toLowerCase() !== "tba" &&
+        fullName !== "-"
+      ) {
+        const byCodeMatch = empCode ? empByCode.get(empCode) : undefined;
+        const byPosNameKey = `${posId}::${fullName.toLowerCase()}`;
+        const byPosNameMatch = empByPosAndName.get(byPosNameKey);
+
+        if (byCodeMatch) {
+          const updatePayload: Record<string, unknown> = {
+            full_name: fullName,
+            position_id: posId,
+            updated_by: admin.id,
+          };
+          if (hasCustomFields) updatePayload.custom_fields = cleanCustomFields;
+          const { error: uErr } = await supabase
+            .from("employees")
+            .update(updatePayload)
+            .eq("id", byCodeMatch.id);
+          if (!uErr) {
+            empByCode.set(empCode!, {
+              id: byCodeMatch.id,
+              position_id: posId,
+              full_name: fullName,
+            });
+            summary.employeesUpdated++;
+          }
+        } else if (byPosNameMatch) {
+          const updatePayload: Record<string, unknown> = { updated_by: admin.id };
+          if (empCode && byPosNameMatch.employee_code !== empCode) {
+            updatePayload.employee_code = empCode;
+          }
+          if (hasCustomFields) {
+            updatePayload.custom_fields = cleanCustomFields;
+          }
+          if (Object.keys(updatePayload).length > 1) {
+            const { error: uErr } = await supabase
+              .from("employees")
+              .update(updatePayload)
+              .eq("id", byPosNameMatch.id);
+            if (!uErr) {
+              if (empCode) {
+                empByCode.set(empCode, {
+                  id: byPosNameMatch.id,
+                  position_id: posId,
+                  full_name: fullName,
+                });
+              }
+              summary.employeesUpdated++;
+            }
+          }
+        } else {
+          const { data: createdEmp, error: iErr } = await supabase
+            .from("employees")
+            .insert({
+              position_id: posId,
+              employee_code: empCode,
+              full_name: fullName,
+              custom_fields: cleanCustomFields,
+              created_by: admin.id,
+              updated_by: admin.id,
+            })
+            .select("id")
+            .single();
+          if (!iErr && createdEmp) {
+            if (empCode) {
+              empByCode.set(empCode, {
+                id: createdEmp.id,
+                position_id: posId,
+                full_name: fullName,
+              });
+            }
+            empByPosAndName.set(byPosNameKey, {
+              id: createdEmp.id,
+              employee_code: empCode,
+            });
+            summary.employeesCreated++;
+          }
+        }
+      }
+    }
+
+    // 4. Resolve parent position links cleanly after all positions exist
+    for (const link of pendingParentLinks) {
+      const parent = posByName.get(link.parentName.toLowerCase());
+      if (!parent || parent.id === link.posId) continue;
+      if (await wouldCreateCycle(link.posId, parent.id)) continue;
+      await supabase
+        .from("positions")
+        .update({ parent_position_id: parent.id, updated_by: admin.id })
+        .eq("id", link.posId);
+    }
+
+    // 5. Update archived import log status & summary if available
+    if (options?.importLogId) {
+      await supabase
+        .from("employee_import_logs")
+        .update({
+          status: "imported",
+          mapping: options.mapping ?? null,
+          summary,
+        })
+        .eq("id", options.importLogId);
+    }
+
+    revalidateMasterPaths();
+    revalidatePath("/export");
+
+    return {
+      success: true,
+      data: summary,
+      message: `Import Excel selesai: ${summary.positionsCreated} jabatan baru, ${summary.positionsUpdated} diperbarui, ${summary.employeesCreated} karyawan ditambahkan, ${summary.employeesUpdated} karyawan diperbarui${summary.departmentsCreated > 0 ? `, ${summary.departmentsCreated} unit baru` : ""}.`,
+    };
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return { success: false, error: err.message };
+    }
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat mengimpor data Excel.",
     };
   }
 }

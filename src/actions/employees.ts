@@ -17,6 +17,7 @@ import type { ActionResult } from "@/types/action";
 function revalidateMasterPaths() {
   revalidatePath("/");
   revalidatePath("/positions");
+  revalidatePath("/employees");
   revalidatePath("/org-chart");
   revalidatePath("/job-descriptions");
 }
@@ -40,17 +41,21 @@ export async function createEmployeeAction(
       .from("employees")
       .insert({
         position_id: parsed.data.positionId,
+        employee_code: parsed.data.employeeCode,
         full_name: parsed.data.fullName,
         created_by: admin.id,
         updated_by: admin.id,
       })
-      .select("id, full_name")
+      .select("id, employee_code, full_name")
       .single();
 
     if (error || !data) {
       return {
         success: false,
-        error: mapPostgresError(error, "Gagal menambahkan pemegang jabatan."),
+        error:
+          error?.code === "23505"
+            ? `ID Karyawan "${parsed.data.employeeCode}" sudah digunakan oleh karyawan lain.`
+            : mapPostgresError(error, "Gagal menambahkan pemegang jabatan."),
       };
     }
 
@@ -90,17 +95,21 @@ export async function updateEmployeeAction(
       .from("employees")
       .update({
         position_id: parsed.data.positionId,
+        employee_code: parsed.data.employeeCode,
         full_name: parsed.data.fullName,
         updated_by: admin.id,
       })
       .eq("id", parsed.data.id)
-      .select("id, full_name")
+      .select("id, employee_code, full_name")
       .single();
 
     if (error || !data) {
       return {
         success: false,
-        error: mapPostgresError(error, "Gagal memperbarui pemegang jabatan."),
+        error:
+          error?.code === "23505"
+            ? `ID Karyawan "${parsed.data.employeeCode}" sudah digunakan oleh karyawan lain.`
+            : mapPostgresError(error, "Gagal memperbarui pemegang jabatan."),
       };
     }
 

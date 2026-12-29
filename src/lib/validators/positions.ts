@@ -134,8 +134,17 @@ export const deletePositionSchema = z.object({
   id: z.string().uuid("ID jabatan tidak valid."),
 });
 
+const optionalEmployeeCodeSchema = z
+  .string()
+  .trim()
+  .max(40, "ID Karyawan maksimal 40 karakter.")
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val.toUpperCase() : null));
+
 export const createEmployeeSchema = z.object({
   positionId: z.string().uuid("Jabatan wajib dipilih."),
+  employeeCode: optionalEmployeeCodeSchema,
   fullName: z
     .string()
     .trim()
@@ -146,6 +155,7 @@ export const createEmployeeSchema = z.object({
 export const updateEmployeeSchema = z.object({
   id: z.string().uuid("ID pemegang jabatan tidak valid."),
   positionId: z.string().uuid("Jabatan wajib dipilih."),
+  employeeCode: optionalEmployeeCodeSchema,
   fullName: z
     .string()
     .trim()
@@ -167,6 +177,12 @@ export const swapPositionOrderSchema = z.object({
   targetId: z.string().uuid("ID jabatan tujuan tidak valid."),
 });
 
+export const reorderPositionsSchema = z.object({
+  orderedIds: z
+    .array(z.string().uuid("ID jabatan tidak valid."))
+    .min(2, "Minimal dua jabatan diperlukan untuk mengubah urutan."),
+});
+
 export type CreatePositionInput = z.input<typeof createPositionSchema>;
 export type UpdatePositionInput = z.input<typeof updatePositionSchema>;
 export type DeletePositionInput = z.input<typeof deletePositionSchema>;
@@ -175,3 +191,4 @@ export type UpdateEmployeeInput = z.input<typeof updateEmployeeSchema>;
 export type DeleteEmployeeInput = z.input<typeof deleteEmployeeSchema>;
 export type ReparentPositionInput = z.input<typeof reparentPositionSchema>;
 export type SwapPositionOrderInput = z.input<typeof swapPositionOrderSchema>;
+export type ReorderPositionsInput = z.input<typeof reorderPositionsSchema>;

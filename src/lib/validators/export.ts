@@ -14,6 +14,7 @@ export const exportRequestSchema = z.object({
     .optional(),
   showHolders: z.boolean().default(true),
   includeSignatures: z.boolean().default(true),
+  includeMercerIpe: z.boolean().default(true),
   rankdir: exportRankdirSchema.default("TB"),
 });
 
@@ -36,7 +37,7 @@ export const updateCompanySettingsSchema = z.object({
   primaryColor: z
     .string()
     .trim()
-    .regex(hexColorRegex, "Warna utama harus berupa kode hex valid (contoh: #007643)."),
+    .regex(hexColorRegex, "Warna utama harus berupa kode hex valid (contoh: #007941)."),
   preparedBy: z
     .string()
     .trim()

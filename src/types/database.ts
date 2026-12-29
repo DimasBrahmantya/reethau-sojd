@@ -4,9 +4,42 @@ export type JobDescriptionStatus = "draft" | "active" | "archived";
 
 export type PositionNodeType = "structural" | "assistant";
 
+export type DepartmentUnitType = "direktorat" | "divisi" | "departemen";
+
+export const DEPARTMENT_UNIT_LABELS: Record<DepartmentUnitType, string> = {
+  direktorat: "Direktorat",
+  divisi: "Divisi",
+  departemen: "Departemen",
+};
+
+export interface ResponsibilityItem {
+  area?: string | null;
+  description: string;
+  output?: string | null;
+}
+
+export interface WorkRelationshipItem {
+  party: string;
+  purpose?: string | null;
+}
+
 export interface WorkRelationships {
-  internal: string[];
-  external: string[];
+  internal: Array<string | WorkRelationshipItem>;
+  external: Array<string | WorkRelationshipItem>;
+}
+
+export interface NormalizedWorkRelationships {
+  internal: WorkRelationshipItem[];
+  external: WorkRelationshipItem[];
+}
+
+export interface MercerIpeProfile {
+  positionClass?: string | null;
+  impact?: string | null;
+  communication?: string | null;
+  innovation?: string | null;
+  knowledge?: string | null;
+  risk?: string | null;
 }
 
 export interface PerformanceIndicatorItem {
@@ -18,6 +51,116 @@ export interface Competencies {
   core: string[];
   managerial: string[];
   technical: string[];
+}
+
+export function normalizeResponsibilities(
+  raw: Array<string | ResponsibilityItem> | null | undefined
+): ResponsibilityItem[] {
+  if (!Array.isArray(raw)) return [];
+  const result: ResponsibilityItem[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (trimmed.length > 0) {
+        result.push({ area: null, description: trimmed, output: null });
+      }
+    } else if (
+      item &&
+      typeof item === "object" &&
+      typeof item.description === "string"
+    ) {
+      const description = item.description.trim();
+      const area =
+        typeof item.area === "string" && item.area.trim().length > 0
+          ? item.area.trim()
+          : null;
+      const output =
+        typeof item.output === "string" && item.output.trim().length > 0
+          ? item.output.trim()
+          : null;
+      if (description.length > 0) {
+        result.push({ area, description, output });
+      }
+    }
+  }
+  return result;
+}
+
+export function formatResponsibilityText(item: ResponsibilityItem): string {
+  const parts: string[] = [];
+  if (item.area) parts.push(`[${item.area}]`);
+  parts.push(item.description);
+  if (item.output) parts.push(`(Output: ${item.output})`);
+  return parts.join(" ");
+}
+
+export function normalizeWorkRelationshipList(
+  raw: Array<string | WorkRelationshipItem> | null | undefined
+): WorkRelationshipItem[] {
+  if (!Array.isArray(raw)) return [];
+  const result: WorkRelationshipItem[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (trimmed.length > 0) {
+        result.push({ party: trimmed, purpose: null });
+      }
+    } else if (
+      item &&
+      typeof item === "object" &&
+      typeof item.party === "string"
+    ) {
+      const party = item.party.trim();
+      const purpose =
+        typeof item.purpose === "string" && item.purpose.trim().length > 0
+          ? item.purpose.trim()
+          : null;
+      if (party.length > 0) {
+        result.push({ party, purpose });
+      }
+    }
+  }
+  return result;
+}
+
+export function normalizeWorkRelationships(
+  raw: Partial<WorkRelationships> | null | undefined
+): NormalizedWorkRelationships {
+  return {
+    internal: normalizeWorkRelationshipList(raw?.internal),
+    external: normalizeWorkRelationshipList(raw?.external),
+  };
+}
+
+export function formatWorkRelationshipText(item: WorkRelationshipItem): string {
+  return item.purpose ? `${item.party} — ${item.purpose}` : item.party;
+}
+
+export function normalizeMercerIpeProfile(
+  raw: Partial<MercerIpeProfile> | null | undefined
+): MercerIpeProfile | null {
+  if (!raw || typeof raw !== "object") return null;
+  const clean = (val: unknown): string | null =>
+    typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+  const profile: MercerIpeProfile = {
+    positionClass: clean(raw.positionClass),
+    impact: clean(raw.impact),
+    communication: clean(raw.communication),
+    innovation: clean(raw.innovation),
+    knowledge: clean(raw.knowledge),
+    risk: clean(raw.risk),
+  };
+  if (
+    !profile.positionClass &&
+    !profile.impact &&
+    !profile.communication &&
+    !profile.innovation &&
+    !profile.knowledge &&
+    !profile.risk
+  ) {
+    return null;
+  }
+  return profile;
 }
 
 export function normalizePerformanceIndicators(
@@ -77,6 +220,8 @@ export interface DepartmentRow {
   id: string;
   code: string | null;
   name: string;
+  unit_type: DepartmentUnitType;
+  parent_id: string | null;
   description: string | null;
   created_at: string;
   updated_at: string;
@@ -105,7 +250,9 @@ export interface PositionRow {
 export interface EmployeeRow {
   id: string;
   position_id: string;
+  employee_code: string | null;
   full_name: string;
+  custom_fields?: Record<string, string> | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -118,13 +265,16 @@ export interface JobDescriptionRow {
   version_number: number;
   status: JobDescriptionStatus;
   job_purpose: string;
-  responsibilities: string[];
+  responsibilities: Array<string | ResponsibilityItem>;
   authorities: string[];
   job_dimensions: string[] | null;
+  key_challenges: string[] | null;
   qualifications: string[];
   competencies: Competencies | null;
   work_relationships: WorkRelationships;
   performance_indicators: Array<string | PerformanceIndicatorItem> | null;
+  working_conditions: string | null;
+  mercer_ipe_profile: MercerIpeProfile | null;
   document_code: string | null;
   effective_date: string | null;
   next_review_date: string | null;

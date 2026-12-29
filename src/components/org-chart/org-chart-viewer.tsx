@@ -43,7 +43,9 @@ import {
 } from "@/actions/positions";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import {
+  GradeBandsNode,
   OrgChartNode,
+  type GradeBandsFlowNode,
   type OrgFlowNode,
 } from "@/components/org-chart/org-chart-node";
 import { Button } from "@/components/ui/button";
@@ -78,8 +80,11 @@ interface PendingDropAction {
   canReparentToTarget: boolean;
 }
 
+type AnyOrgFlowNode = OrgFlowNode | GradeBandsFlowNode;
+
 const NODE_TYPES: NodeTypes = {
   orgNode: OrgChartNode,
+  gradeBands: GradeBandsNode,
 };
 
 function OrgChartCanvas({
@@ -146,8 +151,8 @@ function OrgChartCanvas({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const hasFilter = selectedDeptId !== "all" || normalizedQuery.length > 0;
 
-  const flowNodes: OrgFlowNode[] = useMemo(() => {
-    return layoutResult.nodes.map((positioned) => {
+  const flowNodes: AnyOrgFlowNode[] = useMemo(() => {
+    const orgNodes: OrgFlowNode[] = layoutResult.nodes.map((positioned) => {
       const item = positioned.node.item;
       const matchesDept =
         selectedDeptId === "all" || item.departmentId === selectedDeptId;
@@ -180,8 +185,33 @@ function OrgChartCanvas({
         },
       };
     });
+
+    if (layoutResult.gradeBands.length > 0 && rankdir === "TB") {
+      const bgNode: GradeBandsFlowNode = {
+        id: "__grade_bands__",
+        type: "gradeBands",
+        position: { x: 0, y: 0 },
+        width: layoutResult.width,
+        height: layoutResult.height,
+        draggable: false,
+        selectable: false,
+        focusable: false,
+        zIndex: -1,
+        data: {
+          gradeBands: layoutResult.gradeBands,
+          width: layoutResult.width,
+          height: layoutResult.height,
+        },
+      };
+      return [bgNode, ...orgNodes];
+    }
+
+    return orgNodes;
   }, [
     layoutResult.nodes,
+    layoutResult.gradeBands,
+    layoutResult.width,
+    layoutResult.height,
     selectedDeptId,
     normalizedQuery,
     hasFilter,
@@ -197,17 +227,11 @@ function OrgChartCanvas({
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      type: "smoothstep",
+      type: "step",
       animated: false,
       style: {
-        stroke: "#94A3B8",
-        strokeWidth: 2,
-      },
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        width: 14,
-        height: 14,
-        color: "#94A3B8",
+        stroke: "#1E293B",
+        strokeWidth: 1.5,
       },
     }));
 
@@ -282,8 +306,9 @@ function OrgChartCanvas({
     [positionById]
   );
 
-  const handleNodeClick: NodeMouseHandler<OrgFlowNode> = useCallback(
+  const handleNodeClick: NodeMouseHandler<AnyOrgFlowNode> = useCallback(
     (_event, clickedNode) => {
+      if (clickedNode.type !== "orgNode") return;
       const item = clickedNode.data.treeNode.item;
       const canOpenJd = isAdmin || item.activeJdVersion !== null;
       if (canOpenJd) {
@@ -293,11 +318,12 @@ function OrgChartCanvas({
     [isAdmin, handleOpenJd]
   );
 
-  const handleNodesChange: OnNodesChange<OrgFlowNode> = useCallback(
+  const handleNodesChange: OnNodesChange<AnyOrgFlowNode> = useCallback(
     (changes) => {
       const updated = changes.applyTo(displayNodes);
       const nextOverrides: Record<string, { x: number; y: number }> = {};
       for (const n of updated) {
+        if (n.type !== "orgNode") continue;
         const base = flowNodes.find((b) => b.id === n.id);
         if (
           base &&
@@ -311,23 +337,23 @@ function OrgChartCanvas({
     [displayNodes, flowNodes]
   );
 
-  const handleNodeDrag: OnNodeDrag<OrgFlowNode> = useCallback(
+  const handleNodeDrag: OnNodeDrag<AnyOrgFlowNode> = useCallback(
     (_event, draggedNode) => {
-      if (!isAdmin || panMode) return;
+      if (!isAdmin || panMode || draggedNode.type !== "orgNode") return;
       const intersections = getIntersectingNodes(draggedNode).filter(
-        (n) => n.id !== draggedNode.id
+        (n) => n.id !== draggedNode.id && n.id !== "__grade_bands__"
       );
       setDropTargetId(intersections[0]?.id ?? null);
     },
     [isAdmin, panMode, getIntersectingNodes]
   );
 
-  const handleNodeDragStop: OnNodeDrag<OrgFlowNode> = useCallback(
+  const handleNodeDragStop: OnNodeDrag<AnyOrgFlowNode> = useCallback(
     (_event, draggedNode) => {
-      if (!isAdmin || panMode) return;
+      if (!isAdmin || panMode || draggedNode.type !== "orgNode") return;
 
       const intersections = getIntersectingNodes(draggedNode).filter(
-        (n) => n.id !== draggedNode.id
+        (n) => n.id !== draggedNode.id && n.id !== "__grade_bands__"
       );
       const targetFlowNode = intersections[0];
       setDropTargetId(null);

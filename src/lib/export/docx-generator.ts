@@ -22,8 +22,13 @@ import {
   type ISectionOptions,
 } from "docx";
 import {
+  formatResponsibilityText,
+  formatWorkRelationshipText,
   normalizeCompetencies,
+  normalizeMercerIpeProfile,
   normalizePerformanceIndicators,
+  normalizeResponsibilities,
+  normalizeWorkRelationships,
 } from "@/types/database";
 import {
   renderMiniPositionChart,
@@ -82,7 +87,7 @@ function buildDocumentHeader(
               new ImageRun({
                 type: "png",
                 data: logoBuffer,
-                transformation: { width: 26, height: 26 },
+                transformation: { width: 60, height: 28 },
               }),
               new TextRun({ text: "  " }),
             ]
@@ -385,40 +390,20 @@ function buildSoSection(
       showHolders: options.showHolders,
       rankdir: options.rankdir,
       branding: snapshot.branding,
+      logoPath: snapshot.branding.logoPath,
+      sheetFrame: {
+        title: "STRUKTUR ORGANISASI",
+        documentNumber: snapshot.branding.soVersion,
+        effectiveDateLabel: snapshot.branding.soEffectiveDate
+          ? formatExportDate(snapshot.branding.soEffectiveDate)
+          : exportedLabel,
+        includeSignatures: options.includeSignatures,
+      },
     }
   );
 
   const charts = [chartBundle.overview, ...chartBundle.branchCharts];
-  const { headcountSummary, branding } = snapshot;
-  const soVersionPrefix = [
-    branding.soVersion,
-    branding.soEffectiveDate
-      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   const children: Array<Paragraph | Table> = [];
-
-  // Compact automatic headcount & legend summary line
-  const deptRecap = headcountSummary.byDepartment
-    .slice(0, 6)
-    .map((d) => `${d.departmentCode || d.departmentName}: ${d.totalPositions}`)
-    .join(" | ");
-  children.push(
-    new Paragraph({
-      spacing: { after: 80 },
-      children: [
-        new TextRun({
-          text: `Ringkasan Headcount: ${headcountSummary.totalDepartments} Divisi, ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong, ${headcountSummary.totalHolders} Pemegang)  ·  Rekap: ${deptRecap}`,
-          size: 15,
-          color: stripHash(EXPORT_COLORS.muted),
-          font: FONT_FAMILY,
-        }),
-      ],
-    })
-  );
 
   charts.forEach((chart, idx) => {
     if (idx > 0) {
@@ -426,7 +411,7 @@ function buildSoSection(
       if (chart.title) {
         children.push(
           new Paragraph({
-            spacing: { after: 120 },
+            spacing: { after: 100 },
             keepNext: true,
             children: [
               new TextRun({
@@ -442,16 +427,15 @@ function buildSoSection(
       }
     }
 
-    const isLast = idx === charts.length - 1;
-    // A4 landscape printable area in px @ 96dpi is roughly 980 x 560
-    const maxImgW = 940;
-    const maxImgH = isLast && options.includeSignatures ? 405 : 530;
+    // A4 landscape printable area in px @ 96dpi (~1040 x 680 with compact margins)
+    const maxImgW = 1020;
+    const maxImgH = idx === 0 ? 640 : 580;
     const fitted = fitImageDimensions(chart.width, chart.height, maxImgW, maxImgH);
 
     children.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 40, after: 140 },
+        spacing: { before: 0, after: 0 },
         children: [
           new ImageRun({
             type: "png",
@@ -463,10 +447,7 @@ function buildSoSection(
     );
   });
 
-  if (options.includeSignatures) {
-    children.push(buildSignatureTable(snapshot.branding, usableWidthTwip));
-  }
-
+  void logoBuffer;
   return {
     properties: {
       page: {
@@ -475,23 +456,8 @@ function buildSoSection(
           height: EXPORT_PAPER.a4LandscapeTwip.height,
           orientation: PageOrientation.LANDSCAPE,
         },
-        margin: EXPORT_PAPER.marginLandscapeTwip,
+        margin: { top: 360, right: 360, bottom: 360, left: 360 },
       },
-    },
-    headers: {
-      default: buildDocumentHeader(
-        snapshot.branding,
-        logoBuffer,
-        "STRUKTUR ORGANISASI PERUSAHAAN",
-        [
-          soVersionPrefix,
-          `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong)`,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        exportedLabel,
-        usableWidthTwip
-      ),
     },
     footers: {
       default: buildDocumentFooter(snapshot.branding, usableWidthTwip),
@@ -545,6 +511,7 @@ function buildJdSection(
     const c3 = Math.round(usableWidthTwip * 0.18);
     const c4 = usableWidthTwip - c1 - c2 - c3;
 
+    const ipeProfile = normalizeMercerIpeProfile(jd.mercer_ipe_profile);
     const idRowsData: Array<[string, string, string, string]> = [
       [
         "Nama Jabatan",
@@ -570,8 +537,10 @@ function buildJdSection(
       [
         "Bawahan Langsung",
         directReportsDisplay,
-        "Grade / Lokasi",
-        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+        "Grade / PC / Lokasi",
+        [pos.grade, ipeProfile?.positionClass, pos.workLocation]
+          .filter(Boolean)
+          .join(" · ") || "-",
       ],
     ];
     if (pos.functionalParentName) {
@@ -764,6 +733,7 @@ function buildJdSection(
       );
     };
 
+    const workRels = normalizeWorkRelationships(jd.work_relationships);
     const workRelParagraphs: Paragraph[] = [
       new Paragraph({
         spacing: { after: 40 },
@@ -777,7 +747,10 @@ function buildJdSection(
           }),
         ],
       }),
-      ...makeListParagraphs(jd.work_relationships?.internal ?? [], "Tidak ada."),
+      ...makeListParagraphs(
+        workRels.internal.map(formatWorkRelationshipText),
+        "Tidak ada."
+      ),
       new Paragraph({
         spacing: { before: 100, after: 40 },
         children: [
@@ -790,13 +763,16 @@ function buildJdSection(
           }),
         ],
       }),
-      ...makeListParagraphs(jd.work_relationships?.external ?? [], "Tidak ada."),
+      ...makeListParagraphs(
+        workRels.external.map(formatWorkRelationshipText),
+        "Tidak ada."
+      ),
     ];
 
     let secNum = 1;
     const sectionRows: Array<{ label: string; content: Paragraph[] }> = [
       {
-        label: `${secNum++}. Tujuan Jabatan`,
+        label: `${secNum++}. Tujuan Jabatan (Position Purpose)`,
         content: [
           new Paragraph({
             children: [
@@ -810,31 +786,48 @@ function buildJdSection(
           }),
         ],
       },
-      {
-        label: `${secNum++}. Tugas & Tanggung Jawab Utama`,
-        content: makeListParagraphs(
-          jd.responsibilities,
-          "Belum ada tugas yang dicatat."
-        ),
-      },
-      {
-        label: `${secNum++}. Wewenang`,
-        content: makeListParagraphs(
-          jd.authorities,
-          "Belum ada wewenang yang dicatat."
-        ),
-      },
     ];
 
     if (jd.job_dimensions && jd.job_dimensions.length > 0) {
       sectionRows.push({
-        label: `${secNum++}. Dimensi Jabatan`,
+        label: `${secNum++}. Dimensi Jabatan (Job Dimensions)`,
         content: makeListParagraphs(jd.job_dimensions),
       });
     }
 
+    sectionRows.push(
+      {
+        label: `${secNum++}. Tanggung Jawab Utama (Key Accountabilities)`,
+        content: makeListParagraphs(
+          normalizeResponsibilities(jd.responsibilities).map(
+            formatResponsibilityText
+          ),
+          "Belum ada tugas yang dicatat."
+        ),
+      },
+      {
+        label: `${secNum++}. Wewenang (Authority)`,
+        content: makeListParagraphs(
+          jd.authorities,
+          "Belum ada wewenang yang dicatat."
+        ),
+      }
+    );
+
+    if (jd.key_challenges && jd.key_challenges.length > 0) {
+      sectionRows.push({
+        label: `${secNum++}. Tantangan Utama (Key Challenges)`,
+        content: makeListParagraphs(jd.key_challenges),
+      });
+    }
+
     sectionRows.push({
-      label: `${secNum++}. Kualifikasi Jabatan`,
+      label: `${secNum++}. Hubungan Kerja (Working Relationships)`,
+      content: workRelParagraphs,
+    });
+
+    sectionRows.push({
+      label: `${secNum++}. Kualifikasi & Spesifikasi (Specifications)`,
       content: makeListParagraphs(
         jd.qualifications,
         "Belum ada kualifikasi yang dicatat."
@@ -851,15 +844,10 @@ function buildJdSection(
       if (comp.technical.length > 0)
         compLines.push(`Kompetensi Teknis: ${comp.technical.join(", ")}`);
       sectionRows.push({
-        label: `${secNum++}. Klasifikasi Kompetensi`,
+        label: `${secNum++}. Klasifikasi Kompetensi (Competencies)`,
         content: makeListParagraphs(compLines),
       });
     }
-
-    sectionRows.push({
-      label: `${secNum++}. Hubungan Kerja`,
-      content: workRelParagraphs,
-    });
 
     const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
     if (kpiItems.length > 0) {
@@ -870,6 +858,24 @@ function buildJdSection(
             k.metric ? `${k.indicator} (${k.metric})` : k.indicator
           )
         ),
+      });
+    }
+
+    if (jd.working_conditions) {
+      sectionRows.push({
+        label: `${secNum++}. Kondisi Kerja & Risiko (Working Conditions)`,
+        content: [
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: jd.working_conditions,
+                size: 18,
+                color: stripHash(EXPORT_COLORS.body),
+                font: FONT_FAMILY,
+              }),
+            ],
+          }),
+        ],
       });
     }
 
@@ -889,6 +895,27 @@ function buildJdSection(
           }),
         ],
       });
+    }
+
+    if (options.includeMercerIpe !== false && ipeProfile) {
+      const ipeLines: string[] = [];
+      if (ipeProfile.positionClass)
+        ipeLines.push(`Position Class (PC): ${ipeProfile.positionClass}`);
+      if (ipeProfile.impact) ipeLines.push(`Impact (Dampak): ${ipeProfile.impact}`);
+      if (ipeProfile.communication)
+        ipeLines.push(`Communication (Komunikasi): ${ipeProfile.communication}`);
+      if (ipeProfile.innovation)
+        ipeLines.push(`Innovation (Inovasi): ${ipeProfile.innovation}`);
+      if (ipeProfile.knowledge)
+        ipeLines.push(`Knowledge (Pengetahuan): ${ipeProfile.knowledge}`);
+      if (ipeProfile.risk)
+        ipeLines.push(`Risk / Environment (Risiko): ${ipeProfile.risk}`);
+      if (ipeLines.length > 0) {
+        sectionRows.push({
+          label: "Profil Evaluasi Mercer IPE",
+          content: makeListParagraphs(ipeLines),
+        });
+      }
     }
 
     children.push(

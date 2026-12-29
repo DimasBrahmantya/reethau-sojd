@@ -18,8 +18,13 @@ import type {
 } from "@/lib/org-chart/types";
 import { formatDateId } from "@/lib/utils/format";
 import {
+  formatResponsibilityText,
+  formatWorkRelationshipText,
   normalizeCompetencies,
+  normalizeMercerIpeProfile,
   normalizePerformanceIndicators,
+  normalizeResponsibilities,
+  normalizeWorkRelationships,
 } from "@/types/database";
 
 interface A4PreviewStageProps {
@@ -31,13 +36,14 @@ interface A4PreviewStageProps {
   totalActiveJds: number;
   showHolders: boolean;
   includeSignatures: boolean;
+  includeMercerIpe?: boolean;
   rankdir: ExportRankdir;
   exportedLabel: string;
 }
 
 function SignatureBlockPreview({ branding }: { branding: ExportBranding }) {
   const columns = [
-    { label: "Dibuat oleh,", name: branding.preparedBy },
+    { label: "Disusun oleh,", name: branding.preparedBy },
     { label: "Diperiksa oleh,", name: branding.reviewedBy },
     { label: "Disetujui oleh,", name: branding.approvedBy },
   ];
@@ -104,7 +110,7 @@ function A4HeaderPreview({
 
       <div className="flex items-center justify-between gap-4 px-5 pt-3 pb-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <ReethauLogo className="h-8 w-7 shrink-0" />
+          <ReethauLogo className="h-8 w-auto shrink-0" />
           <div className="min-w-0">
             <p
               className="truncate text-[11px] font-extrabold tracking-tight uppercase"
@@ -145,6 +151,7 @@ export function A4PreviewStage({
   totalActiveJds,
   showHolders,
   includeSignatures,
+  includeMercerIpe = true,
   rankdir,
   exportedLabel,
 }: A4PreviewStageProps) {
@@ -156,8 +163,17 @@ export function A4PreviewStage({
       showHolders,
       rankdir,
       branding,
+      sheetFrame: {
+        title: "STRUKTUR ORGANISASI",
+        documentNumber: branding.soVersion,
+        effectiveDateLabel: branding.soEffectiveDate
+          ? formatDateId(branding.soEffectiveDate)
+          : exportedLabel,
+        logoHref: "/branding/reethau.png",
+        includeSignatures,
+      },
     });
-  }, [isLandscape, orgPositions, departments, showHolders, rankdir, branding]);
+  }, [isLandscape, orgPositions, departments, showHolders, rankdir, branding, includeSignatures, exportedLabel]);
 
   const miniJdSvg = useMemo(() => {
     if (isLandscape || !selectedJdPosition) return null;
@@ -207,25 +223,13 @@ export function A4PreviewStage({
       </div>
 
       {isLandscape ? (
-        /* A4 Landscape Paper Preview */
-        <div className="print-sheet flex w-full max-w-[780px] flex-col overflow-hidden rounded border border-input bg-card shadow-xs">
-          <A4HeaderPreview
-            branding={branding}
-            title="STRUKTUR ORGANISASI PERUSAHAAN"
-            metaLine={[
-              soVersionPrefix,
-              `${departments.length} Divisi · ${orgPositions.length} Jabatan (${filledCount} Terisi, ${vacantCount} Kosong · ${totalHolders} Pemegang)`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            exportedLabel={exportedLabel}
-          />
-
-          <div className="flex flex-1 flex-col px-5 py-3.5">
-            <div className="flex min-h-[300px] items-center justify-center overflow-auto rounded border border-border bg-card p-3">
+        /* A4 Landscape Paper Preview — Official Reethau Framed SO Sheet */
+        <div className="print-sheet flex w-full max-w-[820px] flex-col overflow-hidden rounded border border-input bg-card shadow-xs">
+          <div className="flex flex-1 flex-col p-3">
+            <div className="flex min-h-[340px] items-center justify-center overflow-auto bg-card">
               {orgSvg && orgSvg.nodeCount > 0 ? (
                 <div
-                  className="flex w-full items-center justify-center [&>svg]:h-auto [&>svg]:max-h-[360px] [&>svg]:w-full"
+                  className="flex w-full items-center justify-center [&>svg]:h-auto [&>svg]:max-h-[520px] [&>svg]:w-full"
                   dangerouslySetInnerHTML={{ __html: orgSvg.svg }}
                 />
               ) : (
@@ -242,12 +246,12 @@ export function A4PreviewStage({
                 dalam format A4 Portrait.
               </div>
             )}
-
-            {includeSignatures && <SignatureBlockPreview branding={branding} />}
           </div>
 
           <div className="flex items-center justify-between border-t border-border px-5 py-2 text-[8.5px] text-muted-foreground">
-            <span>{branding.companyName} · Dokumen Terkendali</span>
+            <span>
+              {branding.companyName} · {departments.length} Divisi · {orgPositions.length} Jabatan ({filledCount} Terisi, {vacantCount} Kosong · {totalHolders} Pemegang)
+            </span>
             <span className="font-semibold text-slate-700">
               {type === "bundle" ? `Halaman 1 / ${1 + totalActiveJds}` : "Halaman 1 / 1"}
             </span>
@@ -313,11 +317,21 @@ export function A4PreviewStage({
                         : "Tidak ada"}
                     </span>
                   </div>
-                  {(selectedJdPosition.grade || selectedJdPosition.workLocation) && (
+                  {(selectedJdPosition.grade ||
+                    selectedJdPosition.workLocation ||
+                    normalizeMercerIpeProfile(
+                      selectedJdPosition.activeJd.mercer_ipe_profile
+                    )?.positionClass) && (
                     <div>
-                      <span className="font-bold text-brand-dark">Grade / Lokasi: </span>
+                      <span className="font-bold text-brand-dark">Grade / PC / Lokasi: </span>
                       <span>
-                        {[selectedJdPosition.grade, selectedJdPosition.workLocation]
+                        {[
+                          selectedJdPosition.grade,
+                          normalizeMercerIpeProfile(
+                            selectedJdPosition.activeJd.mercer_ipe_profile
+                          )?.positionClass,
+                          selectedJdPosition.workLocation,
+                        ]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
@@ -347,7 +361,7 @@ export function A4PreviewStage({
                   </div>
                 )}
 
-                {/* 6 JD Sections */}
+                {/* Mercer IPE JD Sections */}
                 <div className="mt-3.5 space-y-2.5">
                   <div>
                     <p
@@ -358,12 +372,35 @@ export function A4PreviewStage({
                         borderLeft: `3px solid ${branding.primaryColor}`,
                       }}
                     >
-                      1. Tujuan Jabatan
+                      1. Tujuan Jabatan (Position Purpose)
                     </p>
                     <p className="mt-1 whitespace-pre-line px-1">
                       {selectedJdPosition.activeJd.job_purpose}
                     </p>
                   </div>
+
+                  {selectedJdPosition.activeJd.job_dimensions &&
+                    selectedJdPosition.activeJd.job_dimensions.length > 0 && (
+                      <div>
+                        <p
+                          className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                          style={{
+                            backgroundColor: branding.primarySoftColor,
+                            color: branding.primaryDarkColor,
+                            borderLeft: `3px solid ${branding.primaryColor}`,
+                          }}
+                        >
+                          Dimensi Jabatan (Job Dimensions)
+                        </p>
+                        <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                          {selectedJdPosition.activeJd.job_dimensions.map(
+                            (item, i) => (
+                              <li key={i}>{item}</li>
+                            )
+                          )}
+                        </ol>
+                      </div>
+                    )}
 
                   <div>
                     <p
@@ -374,11 +411,13 @@ export function A4PreviewStage({
                         borderLeft: `3px solid ${branding.primaryColor}`,
                       }}
                     >
-                      2. Tugas &amp; Tanggung Jawab Utama
+                      Tanggung Jawab Utama (Key Accountabilities)
                     </p>
                     <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-                      {selectedJdPosition.activeJd.responsibilities.map((item, i) => (
-                        <li key={i}>{item}</li>
+                      {normalizeResponsibilities(
+                        selectedJdPosition.activeJd.responsibilities
+                      ).map((item, i) => (
+                        <li key={i}>{formatResponsibilityText(item)}</li>
                       ))}
                     </ol>
                   </div>
@@ -393,7 +432,7 @@ export function A4PreviewStage({
                           borderLeft: `3px solid ${branding.primaryColor}`,
                         }}
                       >
-                        3. Wewenang
+                        Wewenang (Authority)
                       </p>
                       <ol className="mt-1 list-decimal space-y-0.5 pl-5">
                         {selectedJdPosition.activeJd.authorities.map((item, i) => (
@@ -411,7 +450,7 @@ export function A4PreviewStage({
                           borderLeft: `3px solid ${branding.primaryColor}`,
                         }}
                       >
-                        4. Kualifikasi
+                        Kualifikasi (Specifications)
                       </p>
                       <ol className="mt-1 list-decimal space-y-0.5 pl-5">
                         {selectedJdPosition.activeJd.qualifications.map((item, i) => (
@@ -420,6 +459,29 @@ export function A4PreviewStage({
                       </ol>
                     </div>
                   </div>
+
+                  {selectedJdPosition.activeJd.key_challenges &&
+                    selectedJdPosition.activeJd.key_challenges.length > 0 && (
+                      <div>
+                        <p
+                          className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                          style={{
+                            backgroundColor: branding.primarySoftColor,
+                            color: branding.primaryDarkColor,
+                            borderLeft: `3px solid ${branding.primaryColor}`,
+                          }}
+                        >
+                          Tantangan Utama &amp; Pemecahan Masalah (Key Challenges)
+                        </p>
+                        <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                          {selectedJdPosition.activeJd.key_challenges.map(
+                            (item, i) => (
+                              <li key={i}>{item}</li>
+                            )
+                          )}
+                        </ol>
+                      </div>
+                    )}
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -431,20 +493,33 @@ export function A4PreviewStage({
                           borderLeft: `3px solid ${branding.primaryColor}`,
                         }}
                       >
-                        5. Hubungan Kerja
+                        Hubungan Kerja (Relationships)
                       </p>
-                      <div className="mt-1 space-y-1 px-1">
-                        <p className="font-semibold text-foreground">Internal:</p>
-                        <p className="text-slate-600">
-                          {selectedJdPosition.activeJd.work_relationships?.internal
-                            ?.join("; ") || "-"}
-                        </p>
-                        <p className="font-semibold text-foreground">Eksternal:</p>
-                        <p className="text-slate-600">
-                          {selectedJdPosition.activeJd.work_relationships?.external
-                            ?.join("; ") || "-"}
-                        </p>
-                      </div>
+                      {(() => {
+                        const rels = normalizeWorkRelationships(
+                          selectedJdPosition.activeJd.work_relationships
+                        );
+                        return (
+                          <div className="mt-1 space-y-1 px-1">
+                            <p className="font-semibold text-foreground">Internal:</p>
+                            <p className="text-slate-600">
+                              {rels.internal.length > 0
+                                ? rels.internal
+                                    .map(formatWorkRelationshipText)
+                                    .join("; ")
+                                : "-"}
+                            </p>
+                            <p className="font-semibold text-foreground">Eksternal:</p>
+                            <p className="text-slate-600">
+                              {rels.external.length > 0
+                                ? rels.external
+                                    .map(formatWorkRelationshipText)
+                                    .join("; ")
+                                : "-"}
+                            </p>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {(() => {
@@ -462,7 +537,7 @@ export function A4PreviewStage({
                               borderLeft: `3px solid ${branding.primaryColor}`,
                             }}
                           >
-                            6. Indikator Kinerja (KPI)
+                            Indikator Kinerja (KPI)
                           </p>
                           <ol className="mt-1 list-decimal space-y-0.5 pl-5">
                             {kpiList.map((item, i) => (
@@ -477,7 +552,7 @@ export function A4PreviewStage({
                     })()}
                   </div>
 
-                  {/* Optional: Competencies / HSE / Revision History */}
+                  {/* Optional: Competencies / Working Conditions / Mercer IPE Profile / HSE / Revision History */}
                   {(() => {
                     const comp = normalizeCompetencies(
                       selectedJdPosition.activeJd.competencies
@@ -493,7 +568,7 @@ export function A4PreviewStage({
                             borderLeft: `3px solid ${branding.primaryColor}`,
                           }}
                         >
-                          Klasifikasi Kompetensi
+                          Klasifikasi Kompetensi (Competencies)
                         </p>
                         <div className="mt-1 space-y-0.5 px-1 text-[9.5px]">
                           {comp.core.length > 0 && (
@@ -518,6 +593,66 @@ export function A4PreviewStage({
                       </div>
                     );
                   })()}
+
+                  {selectedJdPosition.activeJd.working_conditions && (
+                    <div>
+                      <p
+                        className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                        style={{
+                          backgroundColor: branding.primarySoftColor,
+                          color: branding.primaryDarkColor,
+                          borderLeft: `3px solid ${branding.primaryColor}`,
+                        }}
+                      >
+                        Kondisi Kerja &amp; Risiko (Working Conditions)
+                      </p>
+                      <p className="mt-1 whitespace-pre-line px-1 text-[9.5px]">
+                        {selectedJdPosition.activeJd.working_conditions}
+                      </p>
+                    </div>
+                  )}
+
+                  {includeMercerIpe &&
+                    (() => {
+                      const ipe = normalizeMercerIpeProfile(
+                        selectedJdPosition.activeJd.mercer_ipe_profile
+                      );
+                      if (!ipe) return null;
+                      const rows: Array<[string, string | null | undefined]> = [
+                        ["Position Class (PC)", ipe.positionClass],
+                        ["Impact", ipe.impact],
+                        ["Communication", ipe.communication],
+                        ["Innovation", ipe.innovation],
+                        ["Knowledge", ipe.knowledge],
+                        ["Risk", ipe.risk],
+                      ].filter(([, v]) => Boolean(v)) as Array<
+                        [string, string | null | undefined]
+                      >;
+                      return (
+                        <div>
+                          <p
+                            className="rounded-r px-2 py-0.5 text-[9.5px] font-bold uppercase"
+                            style={{
+                              backgroundColor: branding.primarySoftColor,
+                              color: branding.primaryDarkColor,
+                              borderLeft: `3px solid ${branding.primaryColor}`,
+                            }}
+                          >
+                            Profil Evaluasi Mercer IPE
+                          </p>
+                          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 px-1 text-[9px]">
+                            {rows.map(([label, val]) => (
+                              <p key={label}>
+                                <span className="font-semibold text-foreground">
+                                  {label}:
+                                </span>{" "}
+                                {val}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                   {branding.standardHseClause && (
                     <div>

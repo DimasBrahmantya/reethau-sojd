@@ -1,16 +1,26 @@
 import "server-only";
 
+import { sortPositionsByHierarchy } from "@/lib/org-chart/sort";
 import { createClient } from "@/lib/supabase/server";
-import type { DepartmentRow, EmployeeRow, PositionRow } from "@/types/database";
+import type {
+  DepartmentRow,
+  DepartmentUnitType,
+  EmployeeRow,
+  PositionRow,
+} from "@/types/database";
 
 export interface PositionEmployeeItem
-  extends Pick<EmployeeRow, "id" | "position_id" | "full_name" | "created_at" | "updated_at"> {
+  extends Pick<
+    EmployeeRow,
+    "id" | "position_id" | "employee_code" | "full_name" | "created_at" | "updated_at"
+  > {
   updatedByName: string | null;
 }
 
 export interface PositionWithMeta extends PositionRow {
   departmentName: string;
   departmentCode: string | null;
+  departmentUnitType: DepartmentUnitType;
   parentPositionName: string | null;
   functionalParentName: string | null;
   employees: PositionEmployeeItem[];
@@ -21,7 +31,7 @@ export interface PositionWithMeta extends PositionRow {
 }
 
 export interface PositionsPageData {
-  departments: Pick<DepartmentRow, "id" | "code" | "name">[];
+  departments: Pick<DepartmentRow, "id" | "code" | "name" | "unit_type" | "parent_id">[];
   positions: PositionWithMeta[];
 }
 
@@ -32,7 +42,7 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
     await Promise.all([
       supabase
         .from("departments")
-        .select("id, code, name")
+        .select("id, code, name, unit_type, parent_id")
         .order("name", { ascending: true }),
       supabase
         .from("positions")
@@ -43,7 +53,8 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
         .order("name", { ascending: true }),
       supabase
         .from("employees")
-        .select("id, position_id, full_name, created_at, updated_at, updated_by")
+        .select("id, position_id, employee_code, full_name, created_at, updated_at, updated_by")
+        .order("employee_code", { ascending: true, nullsFirst: false })
         .order("full_name", { ascending: true }),
       supabase.from("job_descriptions").select("id, position_id"),
       supabase.from("profiles").select("id, full_name"),
@@ -53,7 +64,13 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
     throw new Error("Gagal memuat data jabatan dan pemegang jabatan.");
   }
 
-  const departments = departmentsRes.data ?? [];
+  const departments = (departmentsRes.data ?? []).map((d) => ({
+    ...d,
+    unit_type: (d.unit_type === "direktorat" || d.unit_type === "departemen"
+      ? d.unit_type
+      : "divisi") as DepartmentUnitType,
+    parent_id: d.parent_id ?? null,
+  }));
   const rawPositions = positionsRes.data ?? [];
   const rawEmployees = employeesRes.data ?? [];
   const rawJds = jdsRes.data ?? [];
@@ -85,6 +102,7 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
     list.push({
       id: emp.id,
       position_id: emp.position_id,
+      employee_code: emp.employee_code ?? null,
       full_name: emp.full_name,
       created_at: emp.created_at,
       updated_at: emp.updated_at,
@@ -95,27 +113,34 @@ export async function getPositionsPageData(): Promise<PositionsPageData> {
     employeesByPos.set(emp.position_id, list);
   }
 
-  const positions: PositionWithMeta[] = rawPositions.map((pos) => ({
-    ...pos,
-    node_type: (pos.node_type === "assistant" ? "assistant" : "structural"),
-    departmentName: deptMap.get(pos.department_id)?.name ?? "-",
-    departmentCode: deptMap.get(pos.department_id)?.code ?? null,
-    parentPositionName: pos.parent_position_id
-      ? (posNameMap.get(pos.parent_position_id) ?? null)
-      : null,
-    functionalParentName: pos.functional_parent_id
-      ? (posNameMap.get(pos.functional_parent_id) ?? null)
-      : null,
-    employees: employeesByPos.get(pos.id) ?? [],
-    childCount: childCountMap.get(pos.id) ?? 0,
-    jdCount: jdCountMap.get(pos.id) ?? 0,
-    createdByName: pos.created_by
-      ? (profileMap.get(pos.created_by) ?? null)
-      : null,
-    updatedByName: pos.updated_by
-      ? (profileMap.get(pos.updated_by) ?? null)
-      : null,
-  }));
+  const unsortedPositions: PositionWithMeta[] = rawPositions.map((pos) => {
+    const dept = deptMap.get(pos.department_id);
+    return {
+      ...pos,
+      node_type: pos.node_type === "assistant" ? "assistant" : "structural",
+      departmentName: dept?.name ?? "-",
+      departmentCode: dept?.code ?? null,
+      departmentUnitType: dept?.unit_type ?? "divisi",
+      parentPositionName: pos.parent_position_id
+        ? (posNameMap.get(pos.parent_position_id) ?? null)
+        : null,
+      functionalParentName: pos.functional_parent_id
+        ? (posNameMap.get(pos.functional_parent_id) ?? null)
+        : null,
+      employees: employeesByPos.get(pos.id) ?? [],
+      childCount: childCountMap.get(pos.id) ?? 0,
+      jdCount: jdCountMap.get(pos.id) ?? 0,
+      createdByName: pos.created_by
+        ? (profileMap.get(pos.created_by) ?? null)
+        : null,
+      updatedByName: pos.updated_by
+        ? (profileMap.get(pos.updated_by) ?? null)
+        : null,
+    };
+  });
+
+  // Sort from highest position in hierarchy down to lowest
+  const positions = sortPositionsByHierarchy(unsortedPositions);
 
   return { departments, positions };
 }

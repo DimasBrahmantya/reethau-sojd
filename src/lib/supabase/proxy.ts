@@ -39,6 +39,12 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Never issue HTTP 307 redirects on Next.js Server Action POST requests;
+  // Server Actions handle auth & redirects internally via Next.js Flight headers.
+  if (request.headers.has("next-action")) {
+    return supabaseResponse;
+  }
+
   const pathname = request.nextUrl.pathname;
   const isPublicPath = PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)

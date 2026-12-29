@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   Briefcase,
   Check,
+  FileSpreadsheet,
+  GripVertical,
   Loader2,
   Pencil,
   Plus,
@@ -21,9 +23,11 @@ import {
 import {
   createPositionAction,
   deletePositionAction,
+  reorderPositionsAction,
   updatePositionAction,
 } from "@/actions/positions";
 import { PageTopbar } from "@/components/layout/page-topbar";
+import { ImportExcelDialog } from "@/components/positions/import-excel-dialog";
 import { Button } from "@/components/ui/button";
 import {
   CreatableCombobox,
@@ -96,6 +100,7 @@ export function PositionsManager({
 }: PositionsManagerProps) {
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -122,7 +127,9 @@ export function PositionsManager({
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(
     null
   );
+  const [editingEmployeeCode, setEditingEmployeeCode] = useState("");
   const [editingEmployeeName, setEditingEmployeeName] = useState("");
+  const [newEmployeeCode, setNewEmployeeCode] = useState("");
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [formFeedback, setFormFeedback] = useState<{
@@ -145,6 +152,39 @@ export function PositionsManager({
 
   const [isPending, startTransition] = useTransition();
 
+  // Drag-and-drop reorder state (Option 1: reorder sort_order only, never changes parent)
+  const positionsKey = useMemo(
+    () => positions.map((p) => `${p.id}:${p.sort_order}`).join("|"),
+    [positions]
+  );
+  const [optimisticOrder, setOptimisticOrder] = useState<{
+    baseKey: string;
+    ids: string[];
+  } | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  const orderedPositions = useMemo(() => {
+    if (!optimisticOrder || optimisticOrder.baseKey !== positionsKey) {
+      return positions;
+    }
+    const byId = new Map(positions.map((p) => [p.id, p]));
+    const result: PositionWithMeta[] = [];
+    for (const id of optimisticOrder.ids) {
+      const item = byId.get(id);
+      if (item) {
+        result.push(item);
+        byId.delete(id);
+      }
+    }
+    for (const remaining of byId.values()) {
+      result.push(remaining);
+    }
+    return result;
+  }, [optimisticOrder, positions, positionsKey]);
+
+  const canDragReorder = searchQuery.trim().length === 0 && !isPending;
+
   const editingPosition = useMemo(
     () => positions.find((p) => p.id === editingId) ?? null,
     [positions, editingId]
@@ -160,7 +200,7 @@ export function PositionsManager({
 
   const filteredPositions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return positions.filter((pos) => {
+    return orderedPositions.filter((pos) => {
       if (
         selectedDeptFilter !== "all" &&
         pos.department_id !== selectedDeptFilter
@@ -169,16 +209,54 @@ export function PositionsManager({
       }
       if (!q) return true;
       const holdersText = pos.employees
-        .map((e) => e.full_name.toLowerCase())
+        .map((e) =>
+          `${e.employee_code ?? ""} ${e.full_name}`.toLowerCase()
+        )
         .join(" ");
       return (
         pos.name.toLowerCase().includes(q) ||
+        (pos.code ?? "").toLowerCase().includes(q) ||
         pos.departmentName.toLowerCase().includes(q) ||
         (pos.parentPositionName ?? "").toLowerCase().includes(q) ||
         holdersText.includes(q)
       );
     });
-  }, [positions, selectedDeptFilter, searchQuery]);
+  }, [orderedPositions, selectedDeptFilter, searchQuery]);
+
+  function handleDropOnRow(targetId: string) {
+    const sourceId = draggedId;
+    setDraggedId(null);
+    setDragOverId(null);
+
+    if (!sourceId || sourceId === targetId || !canDragReorder) return;
+
+    const currentIds = orderedPositions.map((p) => p.id);
+    const fromIdx = currentIds.indexOf(sourceId);
+    const toIdx = currentIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const nextIds = [...currentIds];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+
+    setOptimisticOrder({ baseKey: positionsKey, ids: nextIds });
+    setFeedback(null);
+
+    startTransition(async () => {
+      const result = await reorderPositionsAction({ orderedIds: nextIds });
+      if (result.success) {
+        setFeedback({
+          type: "success",
+          text:
+            result.message ??
+            "Urutan jabatan berhasil diperbarui dan disinkronkan ke Bagan SO.",
+        });
+      } else {
+        setOptimisticOrder(null);
+        setFeedback({ type: "error", text: result.error });
+      }
+    });
+  }
 
   // Creatable Combobox options
   const positionNameOptions: ComboboxOption[] = useMemo(() => {
@@ -266,7 +344,9 @@ export function PositionsManager({
     setSortOrder("0");
     setPendingHolders([]);
     setEditingEmployeeId(null);
+    setEditingEmployeeCode("");
     setEditingEmployeeName("");
+    setNewEmployeeCode("");
     setFieldErrors({});
     setFormFeedback(null);
   }
@@ -299,7 +379,9 @@ export function PositionsManager({
     setSortOrder(String(pos.sort_order));
     setPendingHolders([]);
     setEditingEmployeeId(null);
+    setEditingEmployeeCode("");
     setEditingEmployeeName("");
+    setNewEmployeeCode("");
     setFieldErrors({});
     setFormFeedback(null);
     setFeedback(null);
@@ -412,9 +494,11 @@ export function PositionsManager({
     startTransition(async () => {
       const result = await createEmployeeAction({
         positionId: editingId,
+        employeeCode: newEmployeeCode.trim() || null,
         fullName: clean,
       });
       if (result.success) {
+        setNewEmployeeCode("");
         setFormFeedback({
           type: "success",
           text: result.message ?? "Pemegang jabatan ditambahkan.",
@@ -440,14 +524,16 @@ export function PositionsManager({
       const result = await updateEmployeeAction({
         id: emp.id,
         positionId: emp.position_id,
+        employeeCode: editingEmployeeCode.trim() || null,
         fullName: clean,
       });
       if (result.success) {
         setEditingEmployeeId(null);
+        setEditingEmployeeCode("");
         setEditingEmployeeName("");
         setFormFeedback({
           type: "success",
-          text: result.message ?? "Nama pemegang jabatan diperbarui.",
+          text: result.message ?? "Data pemegang jabatan diperbarui.",
         });
       } else {
         setFormFeedback({ type: "error", text: result.error });
@@ -524,12 +610,27 @@ export function PositionsManager({
     <div className="flex flex-1 flex-col">
       <PageTopbar
         title="Jabatan & Pemegang"
-        subtitle="Kelola jabatan, relasi divisi, atasan langsung (anti-siklus), serta daftar pemegang jabatan."
+        subtitle="Diurutkan dari jabatan tertinggi · Kelola jabatan, ID karyawan, serta import massal dari Excel."
         actions={
-          <Button onClick={startCreate} size="sm" className="h-9 px-4">
-            <Plus className="mr-1.5 h-4 w-4" />
-            Tambah Jabatan
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setFeedback(null);
+                setImportOpen(true);
+              }}
+              size="sm"
+              className="h-9 px-3.5"
+            >
+              <FileSpreadsheet className="mr-1.5 h-4 w-4 text-primary" />
+              Import Excel
+            </Button>
+            <Button onClick={startCreate} size="sm" className="h-9 px-4">
+              <Plus className="mr-1.5 h-4 w-4" />
+              Tambah Jabatan
+            </Button>
+          </div>
         }
       />
 
@@ -608,15 +709,24 @@ export function PositionsManager({
         {/* Full-width Positions Table Card */}
         <section className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-[15px] font-bold text-foreground">
-              Daftar Jabatan ({filteredPositions.length})
-            </h2>
-            <div className="relative w-full sm:w-[280px]">
+            <div>
+              <h2 className="text-[15px] font-bold text-foreground">
+                Daftar Jabatan ({filteredPositions.length})
+              </h2>
+              {filteredPositions.length > 1 && (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {canDragReorder
+                    ? "Tarik ikon ⋮⋮ di sebelah kiri baris untuk menggeser urutan posisi."
+                    : "Hapus kata pencarian untuk menggeser urutan posisi."}
+                </p>
+              )}
+            </div>
+            <div className="relative w-full sm:w-[320px]">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari jabatan atau pemegang..."
+                placeholder="Cari jabatan, nama pemegang, atau ID karyawan..."
                 className="h-[34px] bg-background pl-8 text-xs"
               />
             </div>
@@ -649,6 +759,9 @@ export function PositionsManager({
               <Table>
                 <TableHeader className="bg-background">
                   <TableRow className="border-b border-border hover:bg-background">
+                    <TableHead className="w-10 px-3 py-3 text-center text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      <span className="sr-only">Urutan</span>
+                    </TableHead>
                     <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Jabatan
                     </TableHead>
@@ -669,16 +782,68 @@ export function PositionsManager({
                 <TableBody className="divide-y divide-slate-100">
                   {filteredPositions.map((pos) => {
                     const isSelected = formOpen && editingId === pos.id;
+                    const isDragging = draggedId === pos.id;
+                    const isDragOver =
+                      dragOverId === pos.id &&
+                      draggedId !== null &&
+                      draggedId !== pos.id;
                     return (
                       <TableRow
                         key={pos.id}
+                        draggable={canDragReorder}
+                        onDragStart={(e) => {
+                          if (!canDragReorder) {
+                            e.preventDefault();
+                            return;
+                          }
+                          setDraggedId(pos.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", pos.id);
+                        }}
+                        onDragOver={(e) => {
+                          if (!canDragReorder || !draggedId) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          if (dragOverId !== pos.id) setDragOverId(pos.id);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverId === pos.id) setDragOverId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDropOnRow(pos.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedId(null);
+                          setDragOverId(null);
+                        }}
                         className={cn(
                           "transition-colors",
                           isSelected
                             ? "bg-brand-tint hover:bg-brand-tint"
-                            : "bg-card hover:bg-background/60"
+                            : "bg-card hover:bg-background/60",
+                          isDragging && "opacity-45",
+                          isDragOver &&
+                            "border-t-2 border-t-primary bg-brand-tint/50"
                         )}
                       >
+                        <TableCell className="w-10 px-3 py-3.5 text-center align-top">
+                          <span
+                            title={
+                              canDragReorder
+                                ? "Tarik untuk mengubah urutan posisi"
+                                : "Hapus pencarian untuk menggeser urutan"
+                            }
+                            className={cn(
+                              "inline-flex h-6 w-6 items-center justify-center rounded text-slate-400",
+                              canDragReorder
+                                ? "cursor-grab hover:bg-secondary hover:text-foreground active:cursor-grabbing"
+                                : "cursor-not-allowed opacity-40"
+                            )}
+                          >
+                            <GripVertical className="h-4 w-4" />
+                          </span>
+                        </TableCell>
                         <TableCell className="px-5 py-3.5 align-top">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <p className="text-[13px] font-semibold text-foreground">
@@ -696,11 +861,13 @@ export function PositionsManager({
                             )}
                           </div>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {pos.grade ? `${pos.grade} · ` : ""}
-                            {pos.work_location ? `${pos.work_location} · ` : ""}
-                            {pos.level !== null ? `Lv.${pos.level} · ` : ""}
-                            Urutan {pos.sort_order} ·{" "}
-                            {formatDateTimeId(pos.updated_at)}
+                            {[
+                              pos.grade,
+                              pos.work_location,
+                              formatDateTimeId(pos.updated_at),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </p>
                         </TableCell>
                         <TableCell className="px-5 py-3.5 align-top text-[13px] text-slate-700">
@@ -730,9 +897,14 @@ export function PositionsManager({
                               {pos.employees.map((emp) => (
                                 <span
                                   key={emp.id}
-                                  className="inline-flex items-center rounded-md bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-text"
+                                  className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-text"
                                 >
-                                  {emp.full_name}
+                                  {emp.employee_code && (
+                                    <span className="rounded bg-white/80 px-1 py-0.25 font-mono text-[10px] font-semibold text-brand-dark">
+                                      {emp.employee_code}
+                                    </span>
+                                  )}
+                                  <span>{emp.full_name}</span>
                                 </span>
                               ))}
                             </div>
@@ -907,38 +1079,34 @@ export function PositionsManager({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label
-                  htmlFor="pos-level"
+                  htmlFor="pos-grade"
                   className="text-[13px] font-medium text-slate-700"
                 >
-                  Level (Opsional)
+                  Grade / Golongan (Opsional)
                 </Label>
                 <Input
-                  id="pos-level"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={level}
-                  onChange={(e) => setLevel(e.target.value)}
-                  placeholder="Otomatis dari hierarki"
+                  id="pos-grade"
+                  value={grade}
+                  onChange={(e) => setGrade(e.target.value)}
+                  placeholder="mis. Grade 5 / Band B / PC 48"
+                  maxLength={60}
                   disabled={isPending}
                   className="h-[38px]"
                 />
               </div>
               <div className="space-y-1.5">
                 <Label
-                  htmlFor="pos-sort"
+                  htmlFor="pos-location"
                   className="text-[13px] font-medium text-slate-700"
                 >
-                  Urutan Tampil
+                  Lokasi Kerja (Opsional)
                 </Label>
                 <Input
-                  id="pos-sort"
-                  type="number"
-                  min={0}
-                  max={9999}
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value)}
-                  placeholder="0"
+                  id="pos-location"
+                  value={workLocation}
+                  onChange={(e) => setWorkLocation(e.target.value)}
+                  placeholder="Head Office / Site / Hybrid"
+                  maxLength={60}
                   disabled={isPending}
                   className="h-[38px]"
                 />
@@ -972,43 +1140,6 @@ export function PositionsManager({
                         {fieldErrors.code[0]}
                       </p>
                     )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label
-                      htmlFor="pos-grade"
-                      className="text-xs font-medium text-slate-700"
-                    >
-                      Grade / Golongan
-                    </Label>
-                    <Input
-                      id="pos-grade"
-                      value={grade}
-                      onChange={(e) => setGrade(e.target.value)}
-                      placeholder="mis. Grade 5 / Band B"
-                      maxLength={60}
-                      disabled={isPending}
-                      className="h-9 bg-card text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label
-                      htmlFor="pos-location"
-                      className="text-xs font-medium text-slate-700"
-                    >
-                      Lokasi Kerja
-                    </Label>
-                    <Input
-                      id="pos-location"
-                      value={workLocation}
-                      onChange={(e) => setWorkLocation(e.target.value)}
-                      placeholder="Head Office / Site / Hybrid"
-                      maxLength={60}
-                      disabled={isPending}
-                      className="h-9 bg-card text-xs"
-                    />
                   </div>
                   <div className="space-y-1">
                     <Label
@@ -1177,10 +1308,20 @@ export function PositionsManager({
                         {isEditingEmp ? (
                           <div className="flex flex-1 items-center gap-1.5">
                             <Input
+                              value={editingEmployeeCode}
+                              onChange={(e) =>
+                                setEditingEmployeeCode(e.target.value.toUpperCase())
+                              }
+                              placeholder="ID (mis. RCE-001)"
+                              disabled={isPending}
+                              className="h-7 w-[118px] shrink-0 bg-card font-mono text-xs uppercase"
+                            />
+                            <Input
                               value={editingEmployeeName}
                               onChange={(e) =>
                                 setEditingEmployeeName(e.target.value)
                               }
+                              placeholder="Nama karyawan"
                               disabled={isPending}
                               className="h-7 bg-card text-xs"
                             />
@@ -1200,6 +1341,7 @@ export function PositionsManager({
                               disabled={isPending}
                               onClick={() => {
                                 setEditingEmployeeId(null);
+                                setEditingEmployeeCode("");
                                 setEditingEmployeeName("");
                               }}
                               aria-label="Batal ubah"
@@ -1209,9 +1351,16 @@ export function PositionsManager({
                           </div>
                         ) : (
                           <>
-                            <span className="truncate text-[13px] font-medium text-foreground">
-                              {emp.full_name}
-                            </span>
+                            <div className="flex min-w-0 items-center gap-2">
+                              {emp.employee_code && (
+                                <span className="shrink-0 rounded bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-dark">
+                                  {emp.employee_code}
+                                </span>
+                              )}
+                              <span className="truncate text-[13px] font-medium text-foreground">
+                                {emp.full_name}
+                              </span>
+                            </div>
                             <div className="flex shrink-0 items-center gap-1">
                               <Button
                                 type="button"
@@ -1220,6 +1369,7 @@ export function PositionsManager({
                                 disabled={isPending}
                                 onClick={() => {
                                   setEditingEmployeeId(emp.id);
+                                  setEditingEmployeeCode(emp.employee_code ?? "");
                                   setEditingEmployeeName(emp.full_name);
                                 }}
                                 aria-label={`Ubah ${emp.full_name}`}
@@ -1245,27 +1395,46 @@ export function PositionsManager({
                 </ul>
               )}
 
-              <CreatableCombobox
-                options={knownEmployeeNameOptions.filter(
-                  (opt) =>
-                    !editingPosition.employees.some(
-                      (e) =>
-                        e.full_name.toLowerCase() === opt.value.toLowerCase()
-                    )
-                )}
-                value=""
-                onChange={(val) => handleAddEmployee(val)}
-                onCreateOption={(label) => handleAddEmployee(label)}
-                placeholder="Tambah pemegang jabatan..."
-                searchPlaceholder="Cari atau ketik nama pemegang baru..."
-                emptyText="Ketik nama baru lalu pilih tambah di bawah."
-                allowCreate
-                disabled={isPending}
-              />
+              <div className="grid gap-2 sm:grid-cols-[140px_1fr]">
+                <Input
+                  value={newEmployeeCode}
+                  onChange={(e) =>
+                    setNewEmployeeCode(e.target.value.toUpperCase())
+                  }
+                  placeholder="ID Karyawan (ops.)"
+                  disabled={isPending}
+                  className="h-10 font-mono text-xs uppercase"
+                />
+                <CreatableCombobox
+                  options={knownEmployeeNameOptions.filter(
+                    (opt) =>
+                      !editingPosition.employees.some(
+                        (e) =>
+                          e.full_name.toLowerCase() === opt.value.toLowerCase()
+                      )
+                  )}
+                  value=""
+                  onChange={(val) => handleAddEmployee(val)}
+                  onCreateOption={(label) => handleAddEmployee(label)}
+                  placeholder="Tambah pemegang jabatan..."
+                  searchPlaceholder="Cari atau ketik nama pemegang baru..."
+                  emptyText="Ketik nama baru lalu pilih tambah di bawah."
+                  allowCreate
+                  disabled={isPending}
+                />
+              </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      <ImportExcelDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={(message) =>
+          setFeedback({ type: "success", text: message })
+        }
+      />
 
       {/* Modal: Error Hapus Jabatan (RESTRICT) */}
       <Dialog

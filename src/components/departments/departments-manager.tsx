@@ -44,6 +44,10 @@ import { Textarea } from "@/components/ui/textarea";
 import type { DepartmentWithMeta } from "@/lib/queries/departments";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTimeId } from "@/lib/utils/format";
+import {
+  DEPARTMENT_UNIT_LABELS,
+  type DepartmentUnitType,
+} from "@/types/database";
 
 interface DepartmentsManagerProps {
   departments: DepartmentWithMeta[];
@@ -51,10 +55,13 @@ interface DepartmentsManagerProps {
 
 export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [unitTypeFilter, setUnitTypeFilter] = useState<"all" | DepartmentUnitType>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [unitType, setUnitType] = useState<DepartmentUnitType>("divisi");
+  const [parentId, setParentId] = useState<string>("");
   const [description, setDescription] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -72,13 +79,24 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
 
   const filteredDepartments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return departments;
-    return departments.filter(
-      (d) =>
+    return departments.filter((d) => {
+      if (unitTypeFilter !== "all" && d.unit_type !== unitTypeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         d.name.toLowerCase().includes(q) ||
+        (d.code ?? "").toLowerCase().includes(q) ||
+        (d.parentName ?? "").toLowerCase().includes(q) ||
         (d.description ?? "").toLowerCase().includes(q)
-    );
-  }, [departments, searchQuery]);
+      );
+    });
+  }, [departments, searchQuery, unitTypeFilter]);
+
+  const parentUnitOptions = useMemo(
+    () => departments.filter((d) => d.id !== editingId),
+    [departments, editingId]
+  );
 
   const departmentNameOptions: ComboboxOption[] = useMemo(
     () =>
@@ -99,6 +117,8 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
     setEditingId(null);
     setCode("");
     setName("");
+    setUnitType("divisi");
+    setParentId("");
     setDescription("");
     setFieldErrors({});
     setFormError(null);
@@ -122,6 +142,8 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
     setEditingId(dept.id);
     setCode(dept.code ?? "");
     setName(dept.name);
+    setUnitType(dept.unit_type ?? "divisi");
+    setParentId(dept.parent_id ?? "");
     setDescription(dept.description ?? "");
     setFieldErrors({});
     setFormError(null);
@@ -150,11 +172,15 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
             id: editingId,
             code: code || null,
             name,
+            unitType,
+            parentId: parentId || null,
             description,
           })
         : await createDepartmentAction({
             code: code || null,
             name,
+            unitType,
+            parentId: parentId || null,
             description,
           });
 
@@ -199,12 +225,12 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
   return (
     <div className="flex flex-1 flex-col">
       <PageTopbar
-        title="Manajemen Divisi"
-        subtitle="Kelola master divisi perusahaan. Divisi yang masih digunakan jabatan tidak dapat dihapus."
+        title="Direktorat, Divisi & Departemen"
+        subtitle="Kelola master unit organisasi (Direktorat, Divisi, Departemen) beserta hierarki induknya."
         actions={
           <Button onClick={startCreate} size="sm" className="h-9 px-4">
             <Plus className="mr-1.5 h-4 w-4" />
-            Tambah Divisi
+            Tambah Unit
           </Button>
         }
       />
@@ -249,15 +275,32 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
         {/* Full-width Divisions Table Card */}
         <section className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-[15px] font-bold text-foreground">
-              Daftar Divisi ({filteredDepartments.length})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="mr-2 text-[15px] font-bold text-foreground">
+                Daftar Unit Organisasi ({filteredDepartments.length})
+              </h2>
+              {(["all", "direktorat", "divisi", "departemen"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setUnitTypeFilter(t)}
+                  className={cn(
+                    "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    unitTypeFilter === t
+                      ? "bg-primary text-white"
+                      : "bg-secondary text-slate-600 hover:bg-brand-soft hover:text-brand-text"
+                  )}
+                >
+                  {t === "all" ? "Semua" : DEPARTMENT_UNIT_LABELS[t]}
+                </button>
+              ))}
+            </div>
             <div className="relative w-full sm:w-[280px]">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama divisi..."
+                placeholder="Cari direktorat, divisi, departemen..."
                 className="h-[34px] bg-background pl-8 text-xs"
               />
             </div>
@@ -290,8 +333,11 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
               <Table>
                 <TableHeader className="bg-background">
                   <TableRow className="border-b border-border hover:bg-background">
-                    <TableHead className="w-[28%] px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Nama Divisi
+                    <TableHead className="w-[26%] px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Nama Unit
+                    </TableHead>
+                    <TableHead className="w-[180px] px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Tipe &amp; Induk
                     </TableHead>
                     <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Deskripsi
@@ -334,6 +380,25 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
                               ? ` · ${dept.updatedByName}`
                               : ""}
                           </p>
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 align-top">
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                              dept.unit_type === "direktorat"
+                                ? "bg-brand-dark text-white"
+                                : dept.unit_type === "divisi"
+                                  ? "bg-brand-soft text-brand-text"
+                                  : "bg-sky-50 text-sky-700"
+                            )}
+                          >
+                            {DEPARTMENT_UNIT_LABELS[dept.unit_type]}
+                          </span>
+                          {dept.parentName && (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              Induk: {dept.parentName}
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell className="px-5 py-3.5 align-top text-[13px] whitespace-normal text-slate-600">
                           {dept.description || (
@@ -407,12 +472,59 @@ export function DepartmentsManager({ departments }: DepartmentsManagerProps) {
               </div>
             )}
 
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label
+                  htmlFor="dept-unit-type"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Tipe Unit <span className="text-destructive">*</span>
+                </Label>
+                <select
+                  id="dept-unit-type"
+                  value={unitType}
+                  onChange={(e) =>
+                    setUnitType(e.target.value as DepartmentUnitType)
+                  }
+                  disabled={isPending}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="direktorat">Direktorat</option>
+                  <option value="divisi">Divisi</option>
+                  <option value="departemen">Departemen</option>
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <Label
+                  htmlFor="dept-parent"
+                  className="text-[13px] font-medium text-slate-700"
+                >
+                  Induk Unit (Opsional)
+                </Label>
+                <select
+                  id="dept-parent"
+                  value={parentId}
+                  onChange={(e) => setParentId(e.target.value)}
+                  disabled={isPending}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">— Tanpa Induk —</option>
+                  {parentUnitOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      [{DEPARTMENT_UNIT_LABELS[u.unit_type]}] {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="space-y-2">
               <Label
                 htmlFor="dept-name-combobox"
                 className="text-[13px] font-medium text-slate-700"
               >
-                Nama Divisi <span className="text-destructive">*</span>
+                Nama Unit <span className="text-destructive">*</span>
               </Label>
               <CreatableCombobox
                 id="dept-name-combobox"

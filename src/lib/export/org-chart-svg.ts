@@ -8,11 +8,36 @@ import type {
 } from "@/lib/org-chart/types";
 import type { ExportBranding, ExportRankdir } from "./types";
 
+export interface SoSheetApprover {
+  roleLabel: string; // e.g. "DISUSUN OLEH" | "DISETUJUI OLEH"
+  name: string;
+  positionTitle: string;
+}
+
+export interface SoSheetFrameOptions {
+  /** Sheet title under logo, e.g. "STRUKTUR ORGANISASI" */
+  title?: string;
+  /** Subtitle under title, e.g. "HUMAN CAPITAL" or company name */
+  subtitle?: string;
+  /** Document code, e.g. "RDA-FRM-ODC-04 R.00" */
+  documentNumber?: string | null;
+  /** Formatted effective date, e.g. "01 Oktober 2026" */
+  effectiveDateLabel?: string | null;
+  /** Image href (URL on client or base64 data URI on server) for top-right logo */
+  logoHref?: string | null;
+  /** Whether to draw the top-left 4-column Approval Table & bottom-left Paraf box */
+  includeSignatures?: boolean;
+  /** Optional custom approval columns; auto-derived from branding & org chart if omitted */
+  approvers?: SoSheetApprover[];
+}
+
 export interface OrgChartSvgOptions {
   showHolders: boolean;
   rankdir: ExportRankdir;
   highlightPositionId?: string;
   compact?: boolean;
+  /** When set, wraps the org chart in the official framed Reethau SO sheet */
+  sheetFrame?: SoSheetFrameOptions;
   branding: Pick<
     ExportBranding,
     | "primaryColor"
@@ -20,6 +45,12 @@ export interface OrgChartSvgOptions {
     | "primarySoftColor"
     | "secondaryColor"
     | "accentColor"
+    | "companyName"
+    | "preparedBy"
+    | "reviewedBy"
+    | "approvedBy"
+    | "soVersion"
+    | "soEffectiveDate"
   >;
 }
 
@@ -44,7 +75,6 @@ export function selectJdOrgChartPositions(
   const byId = new Map(allPositions.map((p) => [p.positionId, p]));
   const includedIds = new Set<string>([target.positionId]);
 
-  // Include ancestor chain up to root
   let curParentId = target.parentPositionId;
   while (curParentId && !includedIds.has(curParentId)) {
     const parent = byId.get(curParentId);
@@ -53,7 +83,6 @@ export function selectJdOrgChartPositions(
     curParentId = parent.parentPositionId;
   }
 
-  // Include all peers (same direct manager) and all direct reports
   for (const pos of allPositions) {
     if (
       target.parentPositionId &&
@@ -130,7 +159,6 @@ function wrapTextLines(
     lines.push(current);
   }
 
-  // Ellipsize last line if input was truncated
   const consumed = lines.join(" ");
   if (
     lines.length === maxLines &&
@@ -148,46 +176,185 @@ function wrapTextLines(
 }
 
 /**
- * Generates a clean orthogonal stepped path between parent and child nodes.
+ * Derives 4 official approval columns matching the Reethau SO standard:
+ * DISUSUN OLEH | DISETUJUI OLEH | DISETUJUI OLEH | DISETUJUI OLEH
  */
-function buildOrthogonalEdgePath(
-  source: PositionedOrgNode,
-  target: PositionedOrgNode,
-  rankdir: ExportRankdir
-): string {
-  if (rankdir === "LR") {
-    const sx = source.x + source.width;
-    const sy = source.y + source.height / 2;
-    const tx = target.x;
-    const ty = target.y + target.height / 2;
-    const midX = Math.round((sx + tx) / 2);
-    return `M ${sx} ${sy} L ${midX} ${sy} L ${midX} ${ty} L ${tx - 4} ${ty}`;
-  }
+function resolveApprovers(
+  treeResult: OrgChartBuildResult,
+  branding: OrgChartSvgOptions["branding"],
+  custom?: SoSheetApprover[]
+): SoSheetApprover[] {
+  if (custom && custom.length > 0) return custom;
 
-  const sx = source.x + source.width / 2;
-  const sy = source.y + source.height;
-  const tx = target.x + target.width / 2;
-  const ty = target.y;
-  const midY = Math.round((sy + ty) / 2);
-  return `M ${sx} ${sy} L ${sx} ${midY} L ${tx} ${midY} L ${tx} ${ty - 4}`;
+  const findByTitle = (pattern: RegExp) =>
+    treeResult.flatNodes.find((n) => pattern.test(n.item.positionName))?.item;
+
+  const odNode = findByTitle(/organization\s+development|od\s+supervisor/i);
+  const headHcNode = findByTitle(/head\s+of\s+human\s+capital/i);
+  const directorNode = findByTitle(/natural\s+gas\s+director/i);
+  const presDirNode =
+    findByTitle(/president\s+director|direktur\s+utama/i) ??
+    treeResult.roots[0]?.item;
+
+  return [
+    {
+      roleLabel: "DISUSUN OLEH",
+      name: (
+        branding.preparedBy ||
+        odNode?.holderNames[0] ||
+        "........................"
+      ).toUpperCase(),
+      positionTitle: (odNode ? "OD SUPERVISOR" : "PENYUSUN").toUpperCase(),
+    },
+    {
+      roleLabel: "DISETUJUI OLEH",
+      name: (
+        branding.reviewedBy ||
+        headHcNode?.holderNames[0] ||
+        "........................"
+      ).toUpperCase(),
+      positionTitle: (
+        headHcNode?.positionName || "KEPALA DIVISI"
+      ).toUpperCase(),
+    },
+    {
+      roleLabel: "DISETUJUI OLEH",
+      name: (
+        directorNode?.holderNames[0] || "........................"
+      ).toUpperCase(),
+      positionTitle: (
+        directorNode?.positionName || "DIREKTUR TERKAIT"
+      ).toUpperCase(),
+    },
+    {
+      roleLabel: "DISETUJUI OLEH",
+      name: (
+        branding.approvedBy ||
+        presDirNode?.holderNames[0] ||
+        "........................"
+      ).toUpperCase(),
+      positionTitle: (
+        presDirNode?.positionName || "PRESIDENT DIRECTOR"
+      ).toUpperCase(),
+    },
+  ];
 }
 
 /**
- * Builds a print-ready SVG string of the organization chart using the exact same
- * dagre layout engine as the interactive React Flow viewer.
+ * Resolves the subtitle shown inside the top-right title box (e.g. "HUMAN CAPITAL").
+ */
+function resolveSheetSubtitle(
+  treeResult: OrgChartBuildResult,
+  branding: OrgChartSvgOptions["branding"],
+  explicit?: string
+): string {
+  if (explicit && explicit.trim()) return explicit.trim().toUpperCase();
+
+  const nonDirDepts = new Set<string>();
+  for (const n of treeResult.flatNodes) {
+    const name = n.item.departmentName?.trim();
+    if (name && name.toLowerCase() !== "direksi") {
+      nonDirDepts.add(name);
+    }
+  }
+  if (nonDirDepts.size === 1) {
+    return Array.from(nonDirDepts)[0].toUpperCase();
+  }
+  return branding.companyName.toUpperCase();
+}
+
+/**
+ * Builds crisp 90-degree orthogonal bus-bar paths grouped by parent node.
+ */
+function buildOrthogonalBusEdges(
+  nodes: PositionedOrgNode[],
+  edges: Array<{ source: string; target: string }>,
+  rankdir: ExportRankdir
+): string[] {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const childrenByParent = new Map<string, PositionedOrgNode[]>();
+
+  for (const edge of edges) {
+    const target = nodeMap.get(edge.target);
+    if (!target) continue;
+    const list = childrenByParent.get(edge.source) ?? [];
+    list.push(target);
+    childrenByParent.set(edge.source, list);
+  }
+
+  const paths: string[] = [];
+
+  for (const [parentId, children] of childrenByParent.entries()) {
+    const parent = nodeMap.get(parentId);
+    if (!parent || children.length === 0) continue;
+
+    if (rankdir === "LR") {
+      const sx = parent.x + parent.width;
+      const sy = Math.round(parent.y + parent.height / 2);
+      const minChildX = Math.min(...children.map((c) => c.x));
+      const busX = Math.round((sx + minChildX) / 2);
+      const ys = children.map((c) => Math.round(c.y + c.height / 2));
+      const minY = Math.min(sy, ...ys);
+      const maxY = Math.max(sy, ...ys);
+
+      paths.push(`M ${sx} ${sy} L ${busX} ${sy}`);
+      if (maxY > minY) {
+        paths.push(`M ${busX} ${minY} L ${busX} ${maxY}`);
+      }
+      for (const child of children) {
+        const ty = Math.round(child.y + child.height / 2);
+        paths.push(`M ${busX} ${ty} L ${child.x} ${ty}`);
+      }
+      continue;
+    }
+
+    // TB orthogonal bus bar
+    const sx = Math.round(parent.x + parent.width / 2);
+    const sy = parent.y + parent.height;
+    const minChildY = Math.min(...children.map((c) => c.y));
+    // Place bus cleanly between parent bottom and shallowest child top (max 22px below parent if multi-grade jump)
+    const gap = Math.max(12, minChildY - sy);
+    const busY = Math.round(sy + Math.min(gap / 2, 24));
+
+    const xs = children.map((c) => Math.round(c.x + c.width / 2));
+    const minX = Math.min(sx, ...xs);
+    const maxX = Math.max(sx, ...xs);
+
+    // Stem down from parent to busY
+    paths.push(`M ${sx} ${sy} L ${sx} ${busY}`);
+    // Horizontal bus bar
+    if (maxX > minX) {
+      paths.push(`M ${minX} ${busY} L ${maxX} ${busY}`);
+    }
+    // Vertical drops straight down into each child's top-center
+    for (const child of children) {
+      const tx = Math.round(child.x + child.width / 2);
+      paths.push(`M ${tx} ${busY} L ${tx} ${child.y}`);
+    }
+  }
+
+  return paths;
+}
+
+/**
+ * Builds a print-ready SVG string of the organization chart matching the official
+ * Reethau Clean Energy SO template (with optional framed A4 header, 4-column Approval
+ * table, top-right Logo & No Doc box, Grade Swimlanes, and bottom-left Paraf box).
  */
 export function buildOrgChartSvgFromTree(
   treeResult: OrgChartBuildResult,
   options: OrgChartSvgOptions
 ): OrgChartSvgResult {
-  const { showHolders, rankdir, highlightPositionId, compact, branding } = options;
+  const { showHolders, rankdir, highlightPositionId, compact, sheetFrame, branding } =
+    options;
 
   const layout = computeOrgChartLayout(treeResult, {
     rankdir,
-    nodesep: compact ? 22 : 34,
-    ranksep: compact ? 44 : 60,
-    marginx: compact ? 18 : 28,
-    marginy: compact ? 20 : 28,
+    compact,
+    nodesep: compact ? 18 : 22,
+    ranksep: compact ? 38 : 48,
+    marginx: compact ? 16 : 24,
+    marginy: compact ? 18 : 24,
   });
 
   if (layout.nodes.length === 0) {
@@ -204,23 +371,209 @@ export function buildOrgChartSvgFromTree(
     };
   }
 
-  const width = Math.max(layout.width, 320);
-  const height = Math.max(layout.height, 180);
-  const nodeMap = new Map(layout.nodes.map((n) => [n.id, n]));
+  const font = "Segoe UI, Arial, Helvetica, sans-serif";
+  const useFrame = Boolean(sheetFrame);
 
-  const edgeElements: string[] = [];
-  for (const edge of layout.edges) {
-    const source = nodeMap.get(edge.source);
-    const target = nodeMap.get(edge.target);
-    if (!source || !target) continue;
+  // Compute outer sheet frame geometry when sheetFrame is enabled
+  const framePad = useFrame ? 14 : 0;
+  const innerPadX = useFrame ? 18 : 0;
+  const approvalTableW = 468;
+  const titleBoxW = 248;
+  const headerBoxH = 124;
+  const parafH = useFrame && sheetFrame?.includeSignatures !== false ? 54 : 16;
 
-    const d = buildOrthogonalEdgePath(source, target, rankdir);
-    edgeElements.push(
-      `    <path d="${d}" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#org-arrow)" />`
+  // Minimum sheet width so top-left approval table and top-right title box never collide
+  const minFrameInnerW = useFrame ? approvalTableW + titleBoxW + 260 : 320;
+  const innerW = Math.max(layout.width, minFrameInnerW);
+  const totalW = innerW + (framePad + innerPadX) * 2;
+
+  // Center the chart horizontally inside innerW
+  const chartOffsetX =
+    framePad + innerPadX + Math.max(0, Math.round((innerW - layout.width) / 2));
+
+  // Decide if top executive nodes can sit neatly between approval table & title box
+  let chartOffsetY = framePad;
+  if (useFrame) {
+    const topNodes = layout.nodes.filter((n) => n.y < headerBoxH + 20);
+    const leftEdgeX = framePad + innerPadX + approvalTableW + 18;
+    const rightEdgeX = totalW - framePad - innerPadX - titleBoxW - 18;
+    const fitsBetweenHeaders =
+      rankdir === "TB" &&
+      topNodes.length > 0 &&
+      topNodes.every(
+        (n) =>
+          chartOffsetX + n.x >= leftEdgeX &&
+          chartOffsetX + n.x + n.width <= rightEdgeX
+      );
+
+    chartOffsetY = fitsBetweenHeaders
+      ? framePad + 44
+      : framePad + headerBoxH + 28;
+  }
+
+  const totalH = chartOffsetY + layout.height + parafH + framePad;
+
+  const elements: string[] = [];
+
+  // 1. White canvas + optional outer corporate border frame
+  elements.push(`  <rect width="100%" height="100%" fill="#FFFFFF" />`);
+  if (useFrame) {
+    elements.push(
+      `  <rect x="${framePad}" y="${framePad}" width="${totalW - framePad * 2}" height="${totalH - framePad * 2}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.8" />`
     );
   }
 
-  // Overlay functional coordination (dotted line) edges without distorting dagre tree layout
+  // 2. Top-Left 4-Column Approval Table & Top-Right Logo/Title/No Doc Box
+  if (useFrame && sheetFrame) {
+    const headerY = framePad + 14;
+    const leftX = framePad + innerPadX;
+
+    if (sheetFrame.includeSignatures !== false) {
+      const approvers = resolveApprovers(treeResult, branding, sheetFrame.approvers);
+      const colCount = approvers.length;
+      const colW = Math.floor(approvalTableW / colCount);
+      const tableW = colW * colCount;
+      const r1H = 20;
+      const r2H = 18;
+      const r3H = 62;
+      const r4H = 18;
+      const tableH = r1H + r2H + r3H + r4H;
+
+      elements.push(`  <g id="approval-table">`);
+      elements.push(
+        `    <rect x="${leftX}" y="${headerY}" width="${tableW}" height="${tableH}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2" />`
+      );
+      // Horizontal dividers
+      elements.push(
+        `    <line x1="${leftX}" y1="${headerY + r1H}" x2="${leftX + tableW}" y2="${headerY + r1H}" stroke="#0F172A" stroke-width="1" />`
+      );
+      elements.push(
+        `    <line x1="${leftX}" y1="${headerY + r1H + r2H}" x2="${leftX + tableW}" y2="${headerY + r1H + r2H}" stroke="#0F172A" stroke-width="1" />`
+      );
+      elements.push(
+        `    <line x1="${leftX}" y1="${headerY + r1H + r2H + r3H}" x2="${leftX + tableW}" y2="${headerY + r1H + r2H + r3H}" stroke="#0F172A" stroke-width="1" />`
+      );
+
+      approvers.forEach((ap, idx) => {
+        const cx = leftX + idx * colW;
+        const midX = cx + colW / 2;
+        if (idx > 0) {
+          elements.push(
+            `    <line x1="${cx}" y1="${headerY}" x2="${cx}" y2="${headerY + tableH}" stroke="#0F172A" stroke-width="1" />`
+          );
+        }
+        const shortName = ap.name.length > 21 ? `${ap.name.slice(0, 20)}…` : ap.name;
+        const shortTitle =
+          ap.positionTitle.length > 22
+            ? `${ap.positionTitle.slice(0, 21)}…`
+            : ap.positionTitle;
+
+        elements.push(
+          `    <text x="${midX}" y="${headerY + 13.5}" text-anchor="middle" font-family="${font}" font-size="9" font-weight="700" fill="#0F172A">${escapeXml(ap.roleLabel)}</text>`
+        );
+        elements.push(
+          `    <text x="${midX}" y="${headerY + r1H + 12.5}" text-anchor="middle" font-family="${font}" font-size="8" font-weight="700" fill="#0F172A">${escapeXml(shortName)}</text>`
+        );
+        elements.push(
+          `    <text x="${midX}" y="${headerY + r1H + r2H + r3H + 12.5}" text-anchor="middle" font-family="${font}" font-size="7.5" font-weight="500" fill="#334155">${escapeXml(shortTitle)}</text>`
+        );
+      });
+      elements.push(`  </g>`);
+    }
+
+    // Top-Right Logo + Title + Document Control Box
+    const rightX = totalW - framePad - innerPadX - titleBoxW;
+    const logoRowH = 56;
+    const titleRowH = 34;
+    const metaRowH = 32;
+    const boxTotalH = logoRowH + titleRowH + metaRowH;
+
+    const sheetTitle = (sheetFrame.title || "STRUKTUR ORGANISASI").toUpperCase();
+    const sheetSubtitle = resolveSheetSubtitle(
+      treeResult,
+      branding,
+      sheetFrame.subtitle
+    );
+    const docNum =
+      sheetFrame.documentNumber || branding.soVersion || "RDA-FRM-ODC-04 R.00";
+    const effDate = sheetFrame.effectiveDateLabel || "-";
+
+    elements.push(`  <g id="title-block">`);
+    elements.push(
+      `    <rect x="${rightX}" y="${headerY}" width="${titleBoxW}" height="${boxTotalH}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2" />`
+    );
+    elements.push(
+      `    <line x1="${rightX}" y1="${headerY + logoRowH}" x2="${rightX + titleBoxW}" y2="${headerY + logoRowH}" stroke="#0F172A" stroke-width="1" />`
+    );
+    elements.push(
+      `    <line x1="${rightX}" y1="${headerY + logoRowH + titleRowH}" x2="${rightX + titleBoxW}" y2="${headerY + logoRowH + titleRowH}" stroke="#0F172A" stroke-width="1" />`
+    );
+
+    if (sheetFrame.logoHref) {
+      elements.push(
+        `    <image href="${escapeXml(sheetFrame.logoHref)}" x="${rightX + 24}" y="${headerY + 7}" width="${titleBoxW - 48}" height="${logoRowH - 14}" preserveAspectRatio="xMidYMid meet" />`
+      );
+    } else {
+      elements.push(
+        `    <text x="${rightX + titleBoxW / 2}" y="${headerY + 34}" text-anchor="middle" font-family="${font}" font-size="16" font-weight="800" fill="${branding.primaryDarkColor}">Reethau</text>`
+      );
+    }
+
+    const subtitleTrim =
+      sheetSubtitle.length > 32 ? `${sheetSubtitle.slice(0, 31)}…` : sheetSubtitle;
+    elements.push(
+      `    <text x="${rightX + titleBoxW / 2}" y="${headerY + logoRowH + 14}" text-anchor="middle" font-family="${font}" font-size="9.5" font-weight="700" fill="#0F172A">${escapeXml(sheetTitle)}</text>`
+    );
+    elements.push(
+      `    <text x="${rightX + titleBoxW / 2}" y="${headerY + logoRowH + 27}" text-anchor="middle" font-family="${font}" font-size="9.5" font-weight="700" fill="#0F172A">${escapeXml(subtitleTrim)}</text>`
+    );
+    elements.push(
+      `    <text x="${rightX + titleBoxW / 2}" y="${headerY + logoRowH + titleRowH + 13}" text-anchor="middle" font-family="${font}" font-size="8.5" font-weight="700" fill="#0F172A">${escapeXml(`No Doc: ${docNum}`)}</text>`
+    );
+    elements.push(
+      `    <text x="${rightX + titleBoxW / 2}" y="${headerY + logoRowH + titleRowH + 25.5}" text-anchor="middle" font-family="${font}" font-size="8.5" font-weight="700" fill="#0F172A">${escapeXml(`Berlaku: ${effDate}`)}</text>`
+    );
+    elements.push(`  </g>`);
+  }
+
+  // 3. Horizontal Dotted Grade Swimlanes
+  if (layout.gradeBands.length > 0 && rankdir === "TB") {
+    const lineStartX = useFrame ? framePad + 14 : 10;
+    const lineEndX = useFrame ? totalW - framePad - 14 : totalW - 10;
+    const labelX = useFrame ? framePad + 24 : 18;
+
+    elements.push(`  <g id="grade-bands">`);
+    layout.gradeBands.forEach((band, idx) => {
+      const yTop = chartOffsetY + band.yTop;
+      const yBottom = chartOffsetY + band.yBottom;
+      const labelY = chartOffsetY + band.labelY;
+
+      elements.push(
+        `    <line x1="${lineStartX}" y1="${yTop}" x2="${lineEndX}" y2="${yTop}" stroke="#64748B" stroke-width="1.25" stroke-dasharray="2 6" />`
+      );
+      elements.push(
+        `    <text x="${labelX}" y="${labelY + 4}" font-family="${font}" font-size="${compact ? 10 : 12}" font-weight="600" fill="#334155">${escapeXml(band.label)}</text>`
+      );
+
+      if (idx === layout.gradeBands.length - 1) {
+        elements.push(
+          `    <line x1="${lineStartX}" y1="${yBottom}" x2="${lineEndX}" y2="${yBottom}" stroke="#64748B" stroke-width="1.25" stroke-dasharray="2 6" />`
+        );
+      }
+    });
+    elements.push(`  </g>`);
+  }
+
+  // 4. Orthogonal Bus-Bar Structural Edges + Optional Functional Dashed Edges
+  const busPaths = buildOrthogonalBusEdges(layout.nodes, layout.edges, rankdir);
+  elements.push(`  <g id="edges" transform="translate(${chartOffsetX}, ${chartOffsetY})">`);
+  for (const d of busPaths) {
+    elements.push(
+      `    <path d="${d}" fill="none" stroke="#1E293B" stroke-width="1.35" stroke-linejoin="miter" stroke-linecap="square" />`
+    );
+  }
+
+  const nodeMap = new Map(layout.nodes.map((n) => [n.id, n]));
   for (const pNode of layout.nodes) {
     const funcParentId = pNode.node.item.functionalParentId;
     if (!funcParentId) continue;
@@ -231,188 +584,130 @@ export function buildOrgChartSvgFromTree(
     const tx = pNode.x + pNode.width / 2;
     const ty = pNode.y;
     const ctrlY = Math.round((sy + ty) / 2);
-    edgeElements.push(
-      `    <path d="M ${sx} ${sy} C ${sx} ${ctrlY}, ${tx} ${ctrlY}, ${tx} ${ty - 4}" fill="none" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#org-arrow-func)" />`
+    elements.push(
+      `    <path d="M ${sx} ${sy} C ${sx} ${ctrlY}, ${tx} ${ctrlY}, ${tx} ${ty}" fill="none" stroke="#0284C7" stroke-width="1.3" stroke-dasharray="5 4" />`
     );
   }
+  elements.push(`  </g>`);
 
-  const nodeElements: string[] = [];
+  // 5. Reethau Official Green Nodes
+  elements.push(`  <g id="nodes" transform="translate(${chartOffsetX}, ${chartOffsetY})">`);
   for (const pNode of layout.nodes) {
     const { x, y, width: w, height: h, node } = pNode;
-    const { item, depth } = node;
-    const isRoot = depth === 0;
-    const isLevel2 = depth === 1;
+    const { item } = node;
     const isHighlighted = Boolean(
       highlightPositionId && item.positionId === highlightPositionId
     );
     const isAssistant = item.nodeType === "assistant";
-    const showVacantState = showHolders && item.isVacant;
 
     const fill = isHighlighted
-      ? branding.primarySoftColor
-      : isRoot
-        ? "#F2FAF5"
-        : isAssistant
-          ? "#F0F9FF"
-          : showVacantState
-            ? "#FFFBEB"
-            : "#FFFFFF";
+      ? "#CBE9D6"
+      : isAssistant
+        ? "#F0F9FF"
+        : "#DCEEE3";
     const stroke = isHighlighted
-      ? branding.primaryDarkColor
-      : isRoot
-        ? branding.primaryDarkColor
-        : isAssistant
-          ? "#0284C7"
-          : showVacantState
-            ? "#F59E0B"
-            : isLevel2
-              ? branding.primaryColor
-              : "#CBD5E1";
-    const strokeWidth = isHighlighted ? 2.5 : isRoot || isLevel2 ? 1.5 : 1.25;
+      ? branding.primaryColor
+      : isAssistant
+        ? "#0284C7"
+        : "#1E293B";
+    const strokeWidth = isHighlighted ? 2.2 : 1.25;
     const strokeDashAttr =
       isAssistant && !isHighlighted ? ` stroke-dasharray="4 3"` : "";
 
-    const topBarColor = isHighlighted
-      ? branding.primaryColor
-      : isRoot
-        ? branding.primaryDarkColor
-        : isAssistant
-          ? "#0284C7"
-          : showVacantState
-            ? "#D97706"
-            : isLevel2
-              ? branding.secondaryColor
-              : branding.accentColor;
-
-    const deptLabel = (item.departmentName ?? "Tanpa Divisi").toUpperCase();
-    const deptColor = isAssistant
-      ? "#0369A1"
-      : showVacantState
-        ? "#92400E"
-        : branding.primaryColor;
-
-    const titleLines = wrapTextLines(
-      item.positionName,
-      isRoot ? 26 : isLevel2 ? 25 : 23,
-      2
-    );
-    const titleFontSize = isRoot ? 13.5 : isLevel2 ? 12.5 : 11.5;
-    const titleLineHeight = isRoot ? 16 : 15;
-
-    const parts: string[] = [];
-    parts.push(`  <g transform="translate(${x}, ${y})">`);
-
-    // Root triangle accent above node
-    if (isRoot) {
-      const cx = w / 2;
-      parts.push(
-        `    <polygon points="${cx - 7},-10 ${cx + 7},-10 ${cx},-1" fill="${branding.accentColor}" />`
-      );
-    }
-
-    // Card rectangle
-    parts.push(
-      `    <rect x="0" y="0" width="${w}" height="${h}" rx="8" ry="8" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${strokeDashAttr} />`
-    );
-
-    // Top accent bar (clipped cleanly via top rounded path)
-    parts.push(
-      `    <path d="M 8 0 L ${w - 8} 0 Q ${w} 0 ${w} 6 L 0 6 Q 0 0 8 0 Z" fill="${topBarColor}" />`
-    );
-
-    // Department label
-    const deptText =
-      deptLabel.length > 26 ? `${deptLabel.slice(0, 25)}…` : deptLabel;
-    parts.push(
-      `    <text x="12" y="22" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.4" fill="${deptColor}">${escapeXml(deptText)}</text>`
-    );
-
-    // Multi-holder count badge or Assistant badge on top-right
-    if (isAssistant) {
-      parts.push(
-        `    <rect x="${w - 58}" y="11" width="48" height="14" rx="4" ry="4" fill="#E0F2FE" />`
-      );
-      parts.push(
-        `    <text x="${w - 34}" y="21" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="8" font-weight="700" fill="#0369A1">ASISTEN</text>`
-      );
-    } else if (showHolders && item.holderNames.length > 1) {
-      parts.push(
-        `    <rect x="${w - 30}" y="11" width="20" height="14" rx="7" ry="7" fill="${branding.primarySoftColor}" />`
-      );
-      parts.push(
-        `    <text x="${w - 20}" y="21" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" fill="${branding.primaryDarkColor}">${item.holderNames.length}</text>`
-      );
-    }
-
-    // Position name (1 or 2 lines)
-    let cursorY = 39;
-    for (const line of titleLines) {
-      parts.push(
-        `    <text x="12" y="${cursorY}" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="${titleFontSize}" font-weight="700" fill="#0F172A">${escapeXml(line)}</text>`
-      );
-      cursorY += titleLineHeight;
-    }
-
-    // Holder section
+    const holderLines: Array<{ text: string; color: string }> = [];
     if (showHolders) {
-      const dividerY = cursorY + 2;
-      parts.push(
-        `    <line x1="12" y1="${dividerY}" x2="${w - 12}" y2="${dividerY}" stroke="#E2E8F0" stroke-width="1" />`
-      );
-
       if (item.isVacant) {
-        const pillY = dividerY + 7;
-        parts.push(
-          `    <rect x="12" y="${pillY}" width="58" height="18" rx="9" ry="9" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.75" />`
-        );
-        parts.push(
-          `    <text x="41" y="${pillY + 12.5}" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" fill="#92400E">Kosong</text>`
-        );
+        holderLines.push({ text: "Vacant", color: "#DC2626" });
       } else {
-        const visibleHolders = item.holderNames.slice(0, 3);
-        const remaining = item.holderNames.length - visibleHolders.length;
-        let holderY = dividerY + 15;
-        for (const holder of visibleHolders) {
-          const text = holder.length > 29 ? `${holder.slice(0, 28)}…` : holder;
-          parts.push(
-            `    <text x="12" y="${holderY}" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" font-weight="500" fill="#475569">${escapeXml(text)}</text>`
-          );
-          holderY += 14;
-        }
-        if (remaining > 0) {
-          parts.push(
-            `    <text x="12" y="${holderY}" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${branding.primaryColor}">+${remaining} pemegang lainnya</text>`
-          );
+        const visible = item.holderNames.slice(0, 4);
+        const multi = item.holderNames.length > 1;
+        visible.forEach((hName, idx) => {
+          const raw = multi ? `${idx + 1}. ${hName}` : hName;
+          const clipped = raw.length > 26 ? `${raw.slice(0, 25)}…` : raw;
+          holderLines.push({ text: clipped, color: "#0F172A" });
+        });
+        if (item.holderNames.length > visible.length) {
+          holderLines.push({
+            text: `+${item.holderNames.length - visible.length} lainnya`,
+            color: branding.primaryDarkColor,
+          });
         }
       }
     }
 
-    parts.push(`  </g>`);
-    nodeElements.push(parts.join("\n"));
+    const titleLines = wrapTextLines(item.positionName, compact ? 22 : 25, 2);
+    const holderFontSize = compact ? 9 : 10;
+    const holderLineH = compact ? 11.5 : 13;
+    const titleFontSize = compact ? 8.8 : 9.8;
+    const titleLineH = compact ? 11 : 12.5;
+
+    const totalTextH =
+      holderLines.length * holderLineH +
+      (holderLines.length > 0 ? 2 : 0) +
+      titleLines.length * titleLineH;
+
+    let cursorY = Math.round((h - totalTextH) / 2) + holderFontSize - 1;
+    const cx = Math.round(w / 2);
+
+    const parts: string[] = [];
+    parts.push(`    <g transform="translate(${x}, ${y})">`);
+    parts.push(
+      `      <rect x="0" y="0" width="${w}" height="${h}" rx="2" ry="2" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${strokeDashAttr} />`
+    );
+
+    for (const hLine of holderLines) {
+      parts.push(
+        `      <text x="${cx}" y="${cursorY}" text-anchor="middle" font-family="${font}" font-size="${holderFontSize}" font-weight="700" fill="${hLine.color}">${escapeXml(hLine.text)}</text>`
+      );
+      cursorY += holderLineH;
+    }
+
+    if (holderLines.length > 0) {
+      cursorY += 2;
+    }
+
+    for (const tLine of titleLines) {
+      parts.push(
+        `      <text x="${cx}" y="${cursorY}" text-anchor="middle" font-family="${font}" font-size="${titleFontSize}" font-weight="${showHolders ? "400" : "700"}" fill="#1E293B">${escapeXml(tLine)}</text>`
+      );
+      cursorY += titleLineH;
+    }
+
+    parts.push(`    </g>`);
+    elements.push(parts.join("\n"));
+  }
+  elements.push(`  </g>`);
+
+  // 6. Bottom-Left Paraf Box (4 small cells)
+  if (useFrame && sheetFrame?.includeSignatures !== false) {
+    const parafX = framePad + innerPadX;
+    const parafY = totalH - framePad - 40;
+    const cellW = 34;
+    const cellH = 16;
+
+    elements.push(`  <g id="paraf-box">`);
+    elements.push(
+      `    <text x="${parafX}" y="${parafY + 9}" font-family="${font}" font-size="10" font-weight="600" fill="#0F172A">Paraf</text>`
+    );
+    elements.push(
+      `    <rect x="${parafX}" y="${parafY + 14}" width="${cellW * 4}" height="${cellH}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2" />`
+    );
+    for (let i = 1; i < 4; i++) {
+      elements.push(
+        `    <line x1="${parafX + i * cellW}" y1="${parafY + 14}" x2="${parafX + i * cellW}" y2="${parafY + 14 + cellH}" stroke="#0F172A" stroke-width="1" />`
+      );
+    }
+    elements.push(`  </g>`);
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">
-  <defs>
-    <marker id="org-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
-    </marker>
-    <marker id="org-arrow-func" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7" />
-    </marker>
-  </defs>
-  <rect width="100%" height="100%" fill="#FFFFFF" />
-  <g id="edges">
-${edgeElements.join("\n")}
-  </g>
-  <g id="nodes">
-${nodeElements.join("\n")}
-  </g>
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" preserveAspectRatio="xMidYMid meet">
+${elements.join("\n")}
 </svg>`;
 
   return {
     svg,
-    width,
-    height,
+    width: totalW,
+    height: totalH,
     nodeCount: layout.nodes.length,
   };
 }

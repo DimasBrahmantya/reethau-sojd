@@ -2,8 +2,13 @@ import "server-only";
 
 import PDFDocument from "pdfkit";
 import {
+  formatResponsibilityText,
+  formatWorkRelationshipText,
   normalizeCompetencies,
+  normalizeMercerIpeProfile,
   normalizePerformanceIndicators,
+  normalizeResponsibilities,
+  normalizeWorkRelationships,
 } from "@/types/database";
 import {
   renderMiniPositionChart,
@@ -99,14 +104,19 @@ function drawPageHeader(
   if (logoBuffer) {
     try {
       doc.image(logoBuffer, marginLeft, headerY, {
-        fit: [30, 30],
+        fit: [64, 30],
         valign: "center",
       });
-      textStartX = marginLeft + 38;
+      textStartX = marginLeft + 74;
     } catch {
       textStartX = marginLeft;
     }
   }
+
+  const leftTextWidth = Math.max(
+    120,
+    metrics.contentWidth * 0.56 - (textStartX - marginLeft)
+  );
 
   // Company identity (left)
   doc
@@ -114,7 +124,7 @@ function drawPageHeader(
     .fontSize(11)
     .fillColor(branding.primaryDarkColor)
     .text(branding.companyName.toUpperCase(), textStartX, headerY + 1, {
-      width: metrics.contentWidth * 0.56,
+      width: leftTextWidth,
       lineBreak: false,
     });
 
@@ -123,7 +133,7 @@ function drawPageHeader(
     .fontSize(7.5)
     .fillColor(EXPORT_COLORS.muted)
     .text(branding.address, textStartX, headerY + 15, {
-      width: metrics.contentWidth * 0.56,
+      width: leftTextWidth,
       ellipsis: true,
       lineBreak: false,
     });
@@ -246,26 +256,28 @@ function renderSoPages(
   isFirstSection: boolean
 ) {
   const metrics = getMetrics("landscape");
+  const { branding } = snapshot;
+
   const chartBundle = renderOrgChartImages(
     snapshot.orgPositions,
     snapshot.departments,
     {
       showHolders: options.showHolders,
       rankdir: options.rankdir,
-      branding: snapshot.branding,
+      branding,
+      logoPath: branding.logoPath,
+      sheetFrame: {
+        title: "STRUKTUR ORGANISASI",
+        documentNumber: branding.soVersion,
+        effectiveDateLabel: branding.soEffectiveDate
+          ? formatExportDate(branding.soEffectiveDate)
+          : exportedLabel,
+        includeSignatures: options.includeSignatures,
+      },
     }
   );
 
   const charts = [chartBundle.overview, ...chartBundle.branchCharts];
-  const { headcountSummary, branding } = snapshot;
-  const soVersionPrefix = [
-    branding.soVersion,
-    branding.soEffectiveDate
-      ? `Berlaku ${formatExportDate(branding.soEffectiveDate)}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
   charts.forEach((chart, idx) => {
     if (!isFirstSection || idx > 0) {
@@ -275,11 +287,21 @@ function renderSoPages(
       });
     }
 
-    const baseStats = `${headcountSummary.totalDepartments} Divisi · ${headcountSummary.totalPositions} Jabatan (${headcountSummary.filledPositions} Terisi, ${headcountSummary.vacantPositions} Kosong · ${headcountSummary.totalHolders} Pemegang)`;
-    const subtitle =
-      idx === 0
-        ? [soVersionPrefix, baseStats].filter(Boolean).join(" · ")
-        : chart.title ?? "Detail Sub-Struktur";
+    if (idx === 0) {
+      // Main official framed Reethau SO sheet — fills A4 Landscape cleanly
+      const sheetPadX = 16;
+      const sheetPadTop = 14;
+      const sheetPadBottom = 26;
+      doc.image(chart.pngBuffer, sheetPadX, sheetPadTop, {
+        fit: [
+          metrics.pageWidth - sheetPadX * 2,
+          metrics.pageHeight - sheetPadTop - sheetPadBottom,
+        ],
+        align: "center",
+        valign: "center",
+      });
+      return;
+    }
 
     drawPageHeader(
       doc,
@@ -287,40 +309,12 @@ function renderSoPages(
       snapshot.branding,
       logoBuffer,
       "STRUKTUR ORGANISASI PERUSAHAAN",
-      subtitle,
+      chart.title ?? "Detail Sub-Struktur",
       exportedLabel
     );
 
-    const isLastChart = idx === charts.length - 1;
-    const reserveForSignature =
-      isLastChart && options.includeSignatures ? 108 : 8;
-    const legendBarHeight = idx === 0 ? 18 : 0;
-
     let currentY = metrics.contentTopY;
-
-    if (idx === 0) {
-      // Compact automatic headcount & legend strip
-      doc.save();
-      doc
-        .roundedRect(metrics.marginLeft, currentY, metrics.contentWidth, 14, 3)
-        .fillAndStroke(EXPORT_COLORS.surfaceMuted, EXPORT_COLORS.borderLight);
-      const deptRecap = headcountSummary.byDepartment
-        .slice(0, 5)
-        .map((d) => `${d.departmentCode || d.departmentName}: ${d.totalPositions}`)
-        .join(" | ");
-      const legendText = `Legenda: [Garis Penuh] Struktural  [Garis Putus] Koordinasi  [Kuning] Kosong  |  Rekap Divisi: ${deptRecap}${headcountSummary.byDepartment.length > 5 ? " ..." : ""}`;
-      doc
-        .font("Helvetica")
-        .fontSize(7)
-        .fillColor(EXPORT_COLORS.body)
-        .text(legendText, metrics.marginLeft + 6, currentY + 3.5, {
-          width: metrics.contentWidth - 12,
-          ellipsis: true,
-          lineBreak: false,
-        });
-      doc.restore();
-      currentY += legendBarHeight;
-    } else if (chart.title) {
+    if (chart.title) {
       doc
         .font("Helvetica-Bold")
         .fontSize(9.5)
@@ -331,56 +325,13 @@ function renderSoPages(
       currentY += 16;
     }
 
-    const availableHeight = Math.max(
-      metrics.contentBottomY - currentY - reserveForSignature,
-      180
-    );
-
-    // Light frame around chart canvas
-    doc
-      .save()
-      .roundedRect(
-        metrics.marginLeft,
-        currentY,
-        metrics.contentWidth,
-        availableHeight,
-        5
-      )
-      .fillAndStroke("#FFFFFF", EXPORT_COLORS.borderLight)
-      .restore();
-
+    const availableHeight = Math.max(metrics.contentBottomY - currentY - 8, 180);
     const pad = 8;
     doc.image(chart.pngBuffer, metrics.marginLeft + pad, currentY + pad, {
       fit: [metrics.contentWidth - pad * 2, availableHeight - pad * 2],
       align: "center",
       valign: "center",
     });
-
-    if (isLastChart && options.includeSignatures) {
-      const sigY = currentY + availableHeight + 10;
-      drawSignatureBlock(
-        doc,
-        metrics,
-        snapshot.branding,
-        sigY,
-        () => {
-          doc.addPage({
-            size: [metrics.pageWidth, metrics.pageHeight],
-            margins: { top: 0, bottom: 0, left: 0, right: 0 },
-          });
-          drawPageHeader(
-            doc,
-            metrics,
-            snapshot.branding,
-            logoBuffer,
-            "STRUKTUR ORGANISASI PERUSAHAAN",
-            "Lembar Pengesahan",
-            exportedLabel
-          );
-          return metrics.contentTopY;
-        }
-      );
-    }
   });
 }
 
@@ -436,6 +387,12 @@ function renderJdPages(
     const nextReviewStr =
       jd.next_review_date ?? computeDefaultNextReviewDate(jd.effective_date);
 
+    const ipeProfile = normalizeMercerIpeProfile(jd.mercer_ipe_profile);
+    const gradeLocationDisplay =
+      [pos.grade, ipeProfile?.positionClass, pos.workLocation]
+        .filter(Boolean)
+        .join(" · ") || "-";
+
     const idRows: Array<[string, string, string, string]> = [
       [
         "Nama Jabatan",
@@ -466,8 +423,8 @@ function renderJdPages(
       [
         "Bawahan Langsung",
         directReportsDisplay,
-        "Grade / Lokasi",
-        [pos.grade, pos.workLocation].filter(Boolean).join(" · ") || "-",
+        "Grade / PC / Lokasi",
+        gradeLocationDisplay,
       ],
     ];
 
@@ -665,48 +622,53 @@ function renderJdPages(
 
     let secNum = 1;
 
-    // 1. Tujuan Jabatan
-    drawSectionHeading(`${secNum++}. TUJUAN JABATAN`, 32);
+    // 1. Tujuan Jabatan (Position Purpose)
+    drawSectionHeading(`${secNum++}. TUJUAN JABATAN (POSITION PURPOSE)`, 32);
     drawParagraph(jd.job_purpose || "-");
 
-    // 2. Tugas & Tanggung Jawab Utama
-    drawSectionHeading(`${secNum++}. TUGAS & TANGGUNG JAWAB UTAMA`, 32);
-    drawBulletList(jd.responsibilities, "Belum ada tugas yang dicatat.");
-
-    // 3. Wewenang
-    drawSectionHeading(`${secNum++}. WEWENANG`, 28);
-    drawBulletList(jd.authorities, "Belum ada wewenang yang dicatat.");
-
-    // Optional: Dimensi Jabatan
+    // 2. Dimensi Jabatan (Job Dimensions — Factor: Impact)
     if (jd.job_dimensions && jd.job_dimensions.length > 0) {
-      drawSectionHeading(`${secNum++}. DIMENSI JABATAN`, 28);
+      drawSectionHeading(`${secNum++}. DIMENSI & RUANG LINGKUP JABATAN (JOB DIMENSIONS)`, 28);
       drawBulletList(jd.job_dimensions);
     }
 
-    // 4. Kualifikasi Jabatan
-    drawSectionHeading(`${secNum++}. KUALIFIKASI JABATAN`, 28);
-    drawBulletList(jd.qualifications, "Belum ada kualifikasi yang dicatat.");
+    // 3. Tanggung Jawab Utama (Key Accountabilities)
+    drawSectionHeading(`${secNum++}. TANGGUNG JAWAB UTAMA (KEY ACCOUNTABILITIES)`, 32);
+    const respItems = normalizeResponsibilities(jd.responsibilities);
+    drawBulletList(
+      respItems.map(formatResponsibilityText),
+      "Belum ada tugas yang dicatat."
+    );
 
-    // Optional: Klasifikasi Kompetensi
-    const comp = normalizeCompetencies(jd.competencies);
-    if (comp) {
-      drawSectionHeading(`${secNum++}. KLASIFIKASI KOMPETENSI`, 36);
-      const compLines: string[] = [];
-      if (comp.core.length > 0) compLines.push(`Kompetensi Inti (Core): ${comp.core.join(", ")}`);
-      if (comp.managerial.length > 0) compLines.push(`Kompetensi Manajerial: ${comp.managerial.join(", ")}`);
-      if (comp.technical.length > 0) compLines.push(`Kompetensi Teknis: ${comp.technical.join(", ")}`);
-      drawBulletList(compLines);
+    // 4. Wewenang (Authority & Decision Making)
+    drawSectionHeading(`${secNum++}. WEWENANG (AUTHORITY & DECISION MAKING)`, 28);
+    drawBulletList(jd.authorities, "Belum ada wewenang yang dicatat.");
+
+    // 5. Tantangan Utama & Pemecahan Masalah (Key Challenges — Factor: Innovation)
+    if (jd.key_challenges && jd.key_challenges.length > 0) {
+      drawSectionHeading(
+        `${secNum++}. TANTANGAN UTAMA & PEMECAHAN MASALAH (KEY CHALLENGES)`,
+        28
+      );
+      drawBulletList(jd.key_challenges);
     }
 
-    // 5. Hubungan Kerja
-    drawSectionHeading(`${secNum++}. HUBUNGAN KERJA (INTERNAL & EKSTERNAL)`, 40);
+    // 6. Hubungan Kerja (Working Relationships — Factor: Communication)
+    drawSectionHeading(
+      `${secNum++}. HUBUNGAN KERJA & KOMUNIKASI (WORKING RELATIONSHIPS)`,
+      40
+    );
+    const workRels = normalizeWorkRelationships(jd.work_relationships);
     doc
       .font("Helvetica-Bold")
       .fontSize(8.5)
       .fillColor(EXPORT_COLORS.text)
       .text("a. Hubungan Kerja Internal:", metrics.marginLeft + 4, y);
     y += 13;
-    drawBulletList(jd.work_relationships?.internal ?? [], "Tidak ada.");
+    drawBulletList(
+      workRels.internal.map(formatWorkRelationshipText),
+      "Tidak ada."
+    );
 
     ensureSpace(28);
     doc
@@ -715,7 +677,28 @@ function renderJdPages(
       .fillColor(EXPORT_COLORS.text)
       .text("b. Hubungan Kerja Eksternal:", metrics.marginLeft + 4, y);
     y += 13;
-    drawBulletList(jd.work_relationships?.external ?? [], "Tidak ada.");
+    drawBulletList(
+      workRels.external.map(formatWorkRelationshipText),
+      "Tidak ada."
+    );
+
+    // 7. Kualifikasi & Spesifikasi Jabatan (Job Specifications — Factor: Knowledge)
+    drawSectionHeading(
+      `${secNum++}. KUALIFIKASI & SPESIFIKASI JABATAN (JOB SPECIFICATIONS)`,
+      28
+    );
+    drawBulletList(jd.qualifications, "Belum ada kualifikasi yang dicatat.");
+
+    // Optional: Klasifikasi Kompetensi
+    const comp = normalizeCompetencies(jd.competencies);
+    if (comp) {
+      drawSectionHeading(`${secNum++}. KLASIFIKASI KOMPETENSI (COMPETENCIES)`, 36);
+      const compLines: string[] = [];
+      if (comp.core.length > 0) compLines.push(`Kompetensi Inti (Core): ${comp.core.join(", ")}`);
+      if (comp.managerial.length > 0) compLines.push(`Kompetensi Manajerial: ${comp.managerial.join(", ")}`);
+      if (comp.technical.length > 0) compLines.push(`Kompetensi Teknis: ${comp.technical.join(", ")}`);
+      drawBulletList(compLines);
+    }
 
     // Conditional: Indikator Kinerja (KPI) — hidden automatically when empty
     const kpiItems = normalizePerformanceIndicators(jd.performance_indicators);
@@ -726,6 +709,15 @@ function renderJdPages(
       );
     }
 
+    // Conditional: Kondisi Kerja & Paparan Risiko (Working Conditions / Risk)
+    if (jd.working_conditions) {
+      drawSectionHeading(
+        `${secNum++}. KONDISI KERJA & PAPARAN RISIKO (WORKING CONDITIONS)`,
+        28
+      );
+      drawParagraph(jd.working_conditions);
+    }
+
     // Conditional: Standard Company HSE / Compliance Block
     if (snapshot.branding.standardHseClause) {
       drawSectionHeading(
@@ -733,6 +725,57 @@ function renderJdPages(
         32
       );
       drawParagraph(snapshot.branding.standardHseClause);
+    }
+
+    // Conditional: Mercer IPE Evaluation Profile Table (Option B, toggleable)
+    if (options.includeMercerIpe !== false && ipeProfile) {
+      const ipeRows: Array<[string, string]> = [
+        ["Position Class (PC)", ipeProfile.positionClass],
+        ["Impact (Dampak)", ipeProfile.impact],
+        ["Communication (Komunikasi)", ipeProfile.communication],
+        ["Innovation (Inovasi)", ipeProfile.innovation],
+        ["Knowledge (Pengetahuan)", ipeProfile.knowledge],
+        ["Risk / Environment (Risiko)", ipeProfile.risk],
+      ].filter((pair): pair is [string, string] => Boolean(pair[1]));
+
+      if (ipeRows.length > 0) {
+        drawSectionHeading("PROFIL EVALUASI MERCER IPE (MERCER IPE PROFILE)", 44);
+        const labelColW = 148;
+        const valColW = metrics.contentWidth - labelColW;
+
+        doc.save();
+        for (const [fLabel, fVal] of ipeRows) {
+          doc.font("Helvetica").fontSize(8.5);
+          const vh = doc.heightOfString(fVal, { width: valColW - 12 });
+          const rh = Math.max(18, vh + 8);
+          ensureSpace(rh + 4);
+
+          doc
+            .rect(metrics.marginLeft, y, labelColW, rh)
+            .fillAndStroke(snapshot.branding.primarySoftColor, EXPORT_COLORS.border);
+          doc
+            .rect(metrics.marginLeft + labelColW, y, valColW, rh)
+            .fillAndStroke("#FFFFFF", EXPORT_COLORS.border);
+
+          doc
+            .font("Helvetica-Bold")
+            .fontSize(8)
+            .fillColor(snapshot.branding.primaryDarkColor)
+            .text(fLabel, metrics.marginLeft + 6, y + 4.5, {
+              width: labelColW - 10,
+            });
+          doc
+            .font("Helvetica")
+            .fontSize(8.5)
+            .fillColor(EXPORT_COLORS.body)
+            .text(fVal, metrics.marginLeft + labelColW + 6, y + 4.5, {
+              width: valColW - 12,
+            });
+          y += rh;
+        }
+        doc.restore();
+        y += 10;
+      }
     }
 
     // Auto-generated Revision History Table (ISO Document Control)

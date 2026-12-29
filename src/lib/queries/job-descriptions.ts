@@ -1,5 +1,6 @@
 import "server-only";
 
+import { sortPositionsByHierarchy } from "@/lib/org-chart/sort";
 import { createClient } from "@/lib/supabase/server";
 import type { JobDescriptionRow, UserRole } from "@/types/database";
 
@@ -49,7 +50,7 @@ export async function getJobDescriptionsPageData(
       supabase
         .from("job_descriptions")
         .select(
-          "id, position_id, version_number, status, job_purpose, responsibilities, authorities, job_dimensions, qualifications, competencies, work_relationships, performance_indicators, document_code, effective_date, next_review_date, change_summary, created_at, updated_at, created_by, updated_by"
+          "id, position_id, version_number, status, job_purpose, responsibilities, authorities, job_dimensions, key_challenges, qualifications, competencies, work_relationships, performance_indicators, working_conditions, mercer_ipe_profile, document_code, effective_date, next_review_date, change_summary, created_at, updated_at, created_by, updated_by"
         )
         .order("version_number", { ascending: false }),
       supabase.from("profiles").select("id, full_name"),
@@ -72,7 +73,7 @@ export async function getJobDescriptionsPageData(
   const deptMap = new Map(
     (departmentsRes.data ?? []).map((d) => [d.id, d])
   );
-  const rawPositions = positionsRes.data ?? [];
+  const rawPositions = sortPositionsByHierarchy(positionsRes.data ?? []);
   const posNameMap = new Map(rawPositions.map((p) => [p.id, p.name]));
   const profileMap = new Map(
     (profilesRes.data ?? []).map((p) => [p.id, p.full_name])

@@ -98,6 +98,7 @@ export interface ExportRenderOptions {
   positionId?: string;
   showHolders: boolean;
   includeSignatures: boolean;
+  includeMercerIpe?: boolean;
   rankdir: ExportRankdir;
 }
 

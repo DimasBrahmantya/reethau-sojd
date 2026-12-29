@@ -83,7 +83,7 @@ export async function getExportSnapshot(
     supabase
       .from("job_descriptions")
       .select(
-        "id, position_id, version_number, status, job_purpose, responsibilities, authorities, job_dimensions, qualifications, competencies, work_relationships, performance_indicators, document_code, effective_date, next_review_date, change_summary, created_at, updated_at, created_by, updated_by"
+        "id, position_id, version_number, status, job_purpose, responsibilities, authorities, job_dimensions, key_challenges, qualifications, competencies, work_relationships, performance_indicators, working_conditions, mercer_ipe_profile, document_code, effective_date, next_review_date, change_summary, created_at, updated_at, created_by, updated_by"
       )
       .in("status", ["active", "archived"])
       .order("version_number", { ascending: false }),
