@@ -104,22 +104,6 @@ export function HcMonthlyPlanningWorkspace({
     ? isMonthlyPlanEditable(activePlan.status, isValidator)
     : isValidator;
 
-  // Plan header & priorities state
-  const [title, setTitle] = useState(activePlan?.title ?? defaultTitle);
-  const [previousMonthNotes, setPreviousMonthNotes] = useState(
-    activePlan?.previous_month_notes ?? ""
-  );
-  const [prioritiesText, setPrioritiesText] = useState(
-    (activePlan?.monthly_priorities ?? []).join("\n")
-  );
-  const [kpiBudgetConfirmed, setKpiBudgetConfirmed] = useState(
-    activePlan?.kpi_budget_confirmed ?? false
-  );
-  const [kpiBudgetNotes, setKpiBudgetNotes] = useState(
-    activePlan?.kpi_budget_notes ?? ""
-  );
-
-  const [isSavingPlan, setIsSavingPlan] = useState(false);
   const [isSubmittingPlan, setIsSubmittingPlan] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -225,43 +209,6 @@ export function HcMonthlyPlanningWorkspace({
     });
   }
 
-  async function handleSavePlan(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeYear) return;
-    setFeedback(null);
-    setIsSavingPlan(true);
-
-    try {
-      const priorities = prioritiesText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const res = await upsertMonthlyPlanAction({
-        planningYearId: activeYear.id,
-        month: selectedMonth,
-        title: title.trim() || defaultTitle,
-        previousMonthNotes: previousMonthNotes.trim() || null,
-        monthlyPriorities: priorities,
-        kpiBudgetConfirmed,
-        kpiBudgetNotes: kpiBudgetNotes.trim() || null,
-      });
-
-      if (!res.success) {
-        setFeedback({ type: "error", text: res.error ?? "Gagal menyimpan plan." });
-        return;
-      }
-
-      setFeedback({
-        type: "success",
-        text: res.message ?? "Monthly Work Plan disimpan.",
-      });
-      router.refresh();
-    } finally {
-      setIsSavingPlan(false);
-    }
-  }
-
   function openAddProgramDialog() {
     const first = availableProgramsToAdd[0];
     setEditingProgramId(first?.id ?? "");
@@ -309,7 +256,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Program & milestone bulanan disimpan.",
       });
-      router.refresh();
     } finally {
       setIsSavingProgram(false);
     }
@@ -327,7 +273,6 @@ export function HcMonthlyPlanningWorkspace({
       return;
     }
     setFeedback({ type: "success", text: res.message ?? "Program dikeluarkan." });
-    router.refresh();
   }
 
   function openCreateActivityDialog(prog: MonthlyPlanSelectedProgramItem) {
@@ -370,7 +315,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Aktivitas bulanan ditambahkan.",
       });
-      router.refresh();
     } finally {
       setIsSavingAct(false);
     }
@@ -411,7 +355,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Aktivitas ditautkan ke Monthly Plan.",
       });
-      router.refresh();
     } finally {
       setIsLinkingAct(false);
     }
@@ -429,7 +372,6 @@ export function HcMonthlyPlanningWorkspace({
       return;
     }
     setFeedback({ type: "success", text: res.message ?? "Aktivitas dilepas." });
-    router.refresh();
   }
 
   async function handleSubmitMonthlyPlan() {
@@ -446,7 +388,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Monthly Work Plan diajukan untuk review HC Head.",
       });
-      router.refresh();
     } finally {
       setIsSubmittingPlan(false);
     }
@@ -474,7 +415,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Review Monthly Work Plan diproses.",
       });
-      router.refresh();
     } finally {
       setIsReviewing(false);
     }
@@ -501,7 +441,6 @@ export function HcMonthlyPlanningWorkspace({
         type: "success",
         text: res.message ?? "Monthly Work Plan dibuka kembali untuk revisi.",
       });
-      router.refresh();
     } finally {
       setIsReopening(false);
     }
@@ -765,98 +704,15 @@ export function HcMonthlyPlanningWorkspace({
             </section>
 
             {/* Step 2 & 5: Plan Details, Monthly Priorities & KPI/Budget Confirmation */}
-            <form
-              onSubmit={handleSavePlan}
-              className="rounded-xl border border-border bg-card p-5 space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  2. Identifikasi Prioritas Bulanan & Konfirmasi KPI / Budget
-                </h3>
-                {editable && (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={isSavingPlan}
-                    className="gap-1.5"
-                  >
-                    {isSavingPlan ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4" />
-                    )}
-                    {activePlan ? "Simpan Perubahan Plan" : "Inisialisasi Monthly Plan"}
-                  </Button>
-                )}
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="mp-title">Judul Monthly Work Plan</Label>
-                  <Input
-                    id="mp-title"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    disabled={!editable}
-                    required
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="mp-prev-notes">
-                    Catatan Evaluasi Bulan Sebelumnya (Opsional)
-                  </Label>
-                  <Input
-                    id="mp-prev-notes"
-                    value={previousMonthNotes}
-                    onChange={(e) => setPreviousMonthNotes(e.target.value)}
-                    disabled={!editable}
-                    placeholder="Carry-over, hambatan bulan lalu, atau fokus perbaikan..."
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="mp-priorities">
-                  Prioritas Bulanan (satu prioritas per baris)
-                </Label>
-                <Textarea
-                  id="mp-priorities"
-                  rows={3}
-                  value={prioritiesText}
-                  onChange={(e) => setPrioritiesText(e.target.value)}
-                  disabled={!editable}
-                  placeholder={"Contoh:\nPenyelesaian rekrutmen posisi kritikal\nPelaksanaan training leadership Q1"}
-                />
-              </div>
-
-              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <input
-                    id="mp-kpi-budget-confirmed"
-                    type="checkbox"
-                    checked={kpiBudgetConfirmed}
-                    onChange={(e) => setKpiBudgetConfirmed(e.target.checked)}
-                    disabled={!editable}
-                    className="mt-1 h-4 w-4 rounded border-input accent-primary"
-                  />
-                  <Label
-                    htmlFor="mp-kpi-budget-confirmed"
-                    className="text-xs leading-relaxed cursor-pointer"
-                  >
-                    <strong>Konfirmasi Kebutuhan KPI & Budget Bulanan:</strong>{" "}
-                    Saya mengonfirmasi target KPI bulanan dan total rencana anggaran
-                    aktivitas ({formatIdr(totalMonthlyBudgetPlan)}) telah sesuai dengan
-                    alokasi Annual Work Plan.
-                  </Label>
-                </div>
-                <Input
-                  value={kpiBudgetNotes}
-                  onChange={(e) => setKpiBudgetNotes(e.target.value)}
-                  disabled={!editable}
-                  placeholder="Catatan konfirmasi KPI & kebutuhan budget bulanan (opsional)..."
-                />
-              </div>
-            </form>
+            <MonthlyPlanHeaderForm
+              planningYearId={activeYear.id}
+              selectedMonth={selectedMonth}
+              defaultTitle={defaultTitle}
+              activePlan={activePlan}
+              editable={editable}
+              totalMonthlyBudgetPlan={totalMonthlyBudgetPlan}
+              onFeedback={setFeedback}
+            />
 
             {/* Step 3 & 4: Select Approved Programs, Milestones & Monthly Activities */}
             <section className="rounded-xl border border-border bg-card p-5 space-y-4">
@@ -1167,7 +1023,8 @@ export function HcMonthlyPlanningWorkspace({
 
       {/* Dialog: Select / Edit Approved Program & Milestones */}
       <Dialog open={programDialogOpen} onOpenChange={setProgramDialogOpen}>
-        <DialogContent className="max-w-lg">
+        {programDialogOpen && (
+          <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Program & Milestone Bulanan</DialogTitle>
             <DialogDescription>
@@ -1237,7 +1094,8 @@ export function HcMonthlyPlanningWorkspace({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Dialog: Create Monthly Activity */}
@@ -1245,7 +1103,8 @@ export function HcMonthlyPlanningWorkspace({
         open={Boolean(createActProgram)}
         onOpenChange={(open) => !open && setCreateActProgram(null)}
       >
-        <DialogContent className="max-w-lg">
+        {createActProgram && (
+          <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Tambah Aktivitas Bulanan</DialogTitle>
             {createActProgram && (
@@ -1351,7 +1210,8 @@ export function HcMonthlyPlanningWorkspace({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Dialog: Link Existing Activity from Annual Plan */}
@@ -1359,7 +1219,8 @@ export function HcMonthlyPlanningWorkspace({
         open={Boolean(linkActProgram)}
         onOpenChange={(open) => !open && setLinkActProgram(null)}
       >
-        <DialogContent className="max-w-lg">
+        {linkActProgram && (
+          <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Tautkan Aktivitas dari Annual Plan</DialogTitle>
             {linkActProgram && (
@@ -1453,7 +1314,8 @@ export function HcMonthlyPlanningWorkspace({
               </DialogFooter>
             </form>
           )}
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Dialog: HC Head Review Monthly Plan */}
@@ -1461,7 +1323,8 @@ export function HcMonthlyPlanningWorkspace({
         open={Boolean(reviewDecision)}
         onOpenChange={(open) => !open && setReviewDecision(null)}
       >
-        <DialogContent className="max-w-md">
+        {reviewDecision && (
+          <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
               {reviewDecision === "published"
@@ -1518,12 +1381,14 @@ export function HcMonthlyPlanningWorkspace({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Dialog: Reopen Published Monthly Plan */}
       <Dialog open={reopenDialogOpen} onOpenChange={setReopenDialogOpen}>
-        <DialogContent className="max-w-md">
+        {reopenDialogOpen && (
+          <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Buka Kembali Monthly Work Plan</DialogTitle>
             <DialogDescription>
@@ -1556,8 +1421,176 @@ export function HcMonthlyPlanningWorkspace({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
     </div>
+  );
+}
+
+interface MonthlyPlanHeaderFormProps {
+  planningYearId: string;
+  selectedMonth: number;
+  defaultTitle: string;
+  activePlan: HcMonthlyPlanningWorkspaceData["activePlan"];
+  editable: boolean;
+  totalMonthlyBudgetPlan: number;
+  onFeedback: (feedback: { type: "success" | "error"; text: string } | null) => void;
+}
+
+function MonthlyPlanHeaderForm({
+  planningYearId,
+  selectedMonth,
+  defaultTitle,
+  activePlan,
+  editable,
+  totalMonthlyBudgetPlan,
+  onFeedback,
+}: MonthlyPlanHeaderFormProps) {
+  const [title, setTitle] = useState(activePlan?.title ?? defaultTitle);
+  const [previousMonthNotes, setPreviousMonthNotes] = useState(
+    activePlan?.previous_month_notes ?? ""
+  );
+  const [prioritiesText, setPrioritiesText] = useState(
+    (activePlan?.monthly_priorities ?? []).join("\n")
+  );
+  const [kpiBudgetConfirmed, setKpiBudgetConfirmed] = useState(
+    activePlan?.kpi_budget_confirmed ?? false
+  );
+  const [kpiBudgetNotes, setKpiBudgetNotes] = useState(
+    activePlan?.kpi_budget_notes ?? ""
+  );
+  const [isSavingPlan, setIsSavingPlan] = useState(false);
+
+  async function handleSavePlan(e: React.FormEvent) {
+    e.preventDefault();
+    onFeedback(null);
+    setIsSavingPlan(true);
+
+    try {
+      const priorities = prioritiesText
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const res = await upsertMonthlyPlanAction({
+        planningYearId,
+        month: selectedMonth,
+        title: title.trim() || defaultTitle,
+        previousMonthNotes: previousMonthNotes.trim() || null,
+        monthlyPriorities: priorities,
+        kpiBudgetConfirmed,
+        kpiBudgetNotes: kpiBudgetNotes.trim() || null,
+      });
+
+      if (!res.success) {
+        onFeedback({ type: "error", text: res.error ?? "Gagal menyimpan plan." });
+        return;
+      }
+
+      onFeedback({
+        type: "success",
+        text: res.message ?? "Monthly Work Plan disimpan.",
+      });
+    } finally {
+      setIsSavingPlan(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSavePlan}
+      className="rounded-xl border border-border bg-card p-5 space-y-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-foreground">
+          2. Identifikasi Prioritas Bulanan &amp; Konfirmasi KPI / Budget
+        </h3>
+        {editable && (
+          <Button
+            type="submit"
+            size="sm"
+            disabled={isSavingPlan}
+            className="gap-1.5"
+          >
+            {isSavingPlan ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            {activePlan ? "Simpan Perubahan Plan" : "Inisialisasi Monthly Plan"}
+          </Button>
+        )}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="mp-title">Judul Monthly Work Plan</Label>
+          <Input
+            id="mp-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            disabled={!editable}
+            required
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="mp-prev-notes">
+            Catatan Evaluasi Bulan Sebelumnya (Opsional)
+          </Label>
+          <Input
+            id="mp-prev-notes"
+            value={previousMonthNotes}
+            onChange={(e) => setPreviousMonthNotes(e.target.value)}
+            disabled={!editable}
+            placeholder="Carry-over, hambatan bulan lalu, atau fokus perbaikan..."
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="mp-priorities">
+          Prioritas Bulanan (satu prioritas per baris)
+        </Label>
+        <Textarea
+          id="mp-priorities"
+          rows={3}
+          value={prioritiesText}
+          onChange={(e) => setPrioritiesText(e.target.value)}
+          disabled={!editable}
+          placeholder={
+            "Contoh:\nPenyelesaian rekrutmen posisi kritikal\nPelaksanaan training leadership Q1"
+          }
+        />
+      </div>
+
+      <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+        <div className="flex items-start gap-2.5">
+          <input
+            id="mp-kpi-budget-confirmed"
+            type="checkbox"
+            checked={kpiBudgetConfirmed}
+            onChange={(e) => setKpiBudgetConfirmed(e.target.checked)}
+            disabled={!editable}
+            className="mt-1 h-4 w-4 rounded border-input accent-primary"
+          />
+          <Label
+            htmlFor="mp-kpi-budget-confirmed"
+            className="text-xs leading-relaxed cursor-pointer"
+          >
+            <strong>Konfirmasi Kebutuhan KPI &amp; Budget Bulanan:</strong> Saya
+            mengonfirmasi target KPI bulanan dan total rencana anggaran
+            aktivitas ({formatIdr(totalMonthlyBudgetPlan)}) telah sesuai dengan
+            alokasi Annual Work Plan.
+          </Label>
+        </div>
+        <Input
+          value={kpiBudgetNotes}
+          onChange={(e) => setKpiBudgetNotes(e.target.value)}
+          disabled={!editable}
+          placeholder="Catatan konfirmasi KPI & kebutuhan budget bulanan (opsional)..."
+        />
+      </div>
+    </form>
   );
 }

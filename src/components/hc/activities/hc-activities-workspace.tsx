@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useDeferredValue, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -108,6 +108,7 @@ export function HcActivitiesWorkspace({
   const [picFilter, setPicFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -116,14 +117,6 @@ export function HcActivitiesWorkspace({
 
   const [updatingActivity, setUpdatingActivity] =
     useState<HcActivityExecutionItem | null>(null);
-  const [progressPctInput, setProgressPctInput] = useState<string>("0");
-  const [budgetActualInput, setBudgetActualInput] = useState<string>("0");
-  const [progressNoteInput, setProgressNoteInput] = useState<string>("");
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [historyActivity, setHistoryActivity] =
     useState<HcActivityExecutionItem | null>(null);
@@ -158,7 +151,7 @@ export function HcActivitiesWorkspace({
   }, [programs, workstreamFilter]);
 
   const filteredActivities = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return activities.filter((act) => {
       if (activeTab === "mine" && act.pic_profile_id !== currentUserId) {
         return false;
@@ -202,7 +195,7 @@ export function HcActivitiesWorkspace({
     programFilter,
     picFilter,
     statusFilter,
-    searchQuery,
+    deferredSearchQuery,
   ]);
 
   function handleYearChange(yearId: string) {
@@ -234,131 +227,6 @@ export function HcActivitiesWorkspace({
 
   function openUpdateDialog(act: HcActivityExecutionItem) {
     setUpdatingActivity(act);
-    setProgressPctInput(String(act.progress_pct));
-    setBudgetActualInput(String(act.budget_actual));
-    setProgressNoteInput("");
-    setSelectedFiles([]);
-    setFileError(null);
-    setSubmitError(null);
-  }
-
-  function closeUpdateDialog() {
-    if (isSubmitting) return;
-    setUpdatingActivity(null);
-    setSelectedFiles([]);
-    setFileError(null);
-    setSubmitError(null);
-  }
-
-  function handleFileSelection(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    setFileError(null);
-
-    const incoming = Array.from(fileList);
-    if (selectedFiles.length + incoming.length > HC_EVIDENCE_MAX_FILES_PER_UPLOAD) {
-      setFileError(
-        `Maksimal ${HC_EVIDENCE_MAX_FILES_PER_UPLOAD} file dalam satu kali pengiriman.`
-      );
-      return;
-    }
-
-    const validIncoming: File[] = [];
-    for (const file of incoming) {
-      const check = validateEvidenceFileMeta({
-        fileName: file.name,
-        fileType: file.type,
-        fileSize: file.size,
-      });
-      if (!check.valid) {
-        setFileError(check.error);
-        return;
-      }
-      validIncoming.push(file);
-    }
-
-    setSelectedFiles((prev) => [...prev, ...validIncoming]);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }
-
-  function removeSelectedFile(index: number) {
-    setSelectedFiles((prev) => prev.filter((_, idx) => idx !== index));
-    setFileError(null);
-  }
-
-  async function handleSubmitProgress(e: React.FormEvent) {
-    e.preventDefault();
-    if (!updatingActivity) return;
-
-    setSubmitError(null);
-    setFileError(null);
-    setIsSubmitting(true);
-
-    try {
-      const pct = Number(progressPctInput);
-      const budget = Number(budgetActualInput);
-
-      const res = await submitActivityProgressAction({
-        activityId: updatingActivity.id,
-        reportedProgressPct: pct,
-        reportedBudgetActual: budget,
-        progressNote: progressNoteInput,
-      });
-
-      if (!res.success) {
-        setSubmitError(
-          res.error ?? "Gagal mengirim update progres aktivitas."
-        );
-        return;
-      }
-
-      if (!res.data) {
-        setSubmitError("Gagal mengirim update progres aktivitas.");
-        return;
-      }
-
-      if (selectedFiles.length > 0) {
-        const fd = new FormData();
-        fd.append("activityId", updatingActivity.id);
-        fd.append("activityUpdateId", res.data.id);
-        for (const file of selectedFiles) {
-          fd.append("files", file);
-        }
-
-        const uploadRes = await fetch("/api/hc/evidences", {
-          method: "POST",
-          body: fd,
-        });
-        const uploadBody = await uploadRes.json().catch(() => ({}));
-
-        if (!uploadRes.ok) {
-          setFeedback({
-            type: "error",
-            text: `Progres tercatat, namun upload bukti gagal: ${
-              uploadBody.error ?? "Terjadi kesalahan upload."
-            }`,
-          });
-          setUpdatingActivity(null);
-          router.refresh();
-          return;
-        }
-      }
-
-      setFeedback({
-        type: "success",
-        text:
-          selectedFiles.length > 0
-            ? `Progres aktivitas & ${selectedFiles.length} file bukti berhasil dikirim untuk validasi.`
-            : "Progres aktivitas berhasil dikirim untuk validasi Supervisor / HC Head.",
-      });
-      setUpdatingActivity(null);
-      router.refresh();
-    } catch {
-      setSubmitError("Terjadi kesalahan jaringan saat mengirim progres.");
-    } finally {
-      setIsSubmitting(false);
-    }
   }
 
   const hasActiveFilters =
@@ -838,241 +706,29 @@ export function HcActivitiesWorkspace({
           </>
         )}
       </div>
-      <Dialog
-        open={Boolean(updatingActivity)}
-        onOpenChange={(open) => !open && closeUpdateDialog()}
-      >
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Update Progres Aktivitas</DialogTitle>
-            {updatingActivity && (
-              <DialogDescription>
-                {updatingActivity.title} — {updatingActivity.programTitle}
-              </DialogDescription>
-            )}
-          </DialogHeader>
-
-          {updatingActivity && (
-            <form onSubmit={handleSubmitProgress} className="space-y-4">
-              {updatingActivity.status === "needs_correction" &&
-                updatingActivity.last_validation_note && (
-                  <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger-title">
-                    <p className="font-semibold">
-                      Catatan Koreksi Sebelumnya:
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap">
-                      {updatingActivity.last_validation_note}
-                    </p>
-                  </div>
-                )}
-
-              {submitError && (
-                <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-title">
-                  {submitError}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="hc-progress-pct">
-                    Persentase Progres (0–100%) *
-                  </Label>
-                  <span className="text-xs font-semibold text-primary">
-                    Saat ini: {updatingActivity.progress_pct}%
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Number(progressPctInput) || 0}
-                    onChange={(e) => setProgressPctInput(e.target.value)}
-                    className="h-2 flex-1 cursor-pointer accent-primary"
-                  />
-                  <div className="flex items-center gap-1">
-                    <Input
-                      id="hc-progress-pct"
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.01"
-                      required
-                      value={progressPctInput}
-                      onChange={(e) => setProgressPctInput(e.target.value)}
-                      className="w-24 text-right"
-                    />
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      %
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="hc-budget-actual">
-                    Realisasi Anggaran Aktivitas (Rp) *
-                  </Label>
-                  <span className="text-xs text-muted-foreground">
-                    Rencana: {formatIdr(updatingActivity.budget_plan)}
-                  </span>
-                </div>
-                <Input
-                  id="hc-budget-actual"
-                  type="number"
-                  min={0}
-                  step="1000"
-                  required
-                  value={budgetActualInput}
-                  onChange={(e) => setBudgetActualInput(e.target.value)}
-                />
-                {Number(budgetActualInput) > updatingActivity.budget_plan && (
-                  <p className="text-[11px] font-medium text-danger-title">
-                    Realisasi melebihi rencana anggaran sebesar{" "}
-                    {formatIdr(
-                      Number(budgetActualInput) - updatingActivity.budget_plan
-                    )}
-                    . Pastikan alasan dijelaskan pada catatan pelaksanaan.
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="hc-progress-note">
-                  Catatan Pelaksanaan *
-                </Label>
-                <Textarea
-                  id="hc-progress-note"
-                  rows={4}
-                  required
-                  minLength={3}
-                  placeholder="Jelaskan capaian pekerjaan, kendala (jika ada), dan ringkasan bukti kerja yang dilampirkan..."
-                  value={progressNoteInput}
-                  onChange={(e) => setProgressNoteInput(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>Unggah Bukti Kerja (Multi-File Evidence)</Label>
-                <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-center">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept={HC_EVIDENCE_ACCEPT_ATTR}
-                    onChange={(e) => handleFileSelection(e.target.files)}
-                    className="hidden"
-                    id="hc-evidence-input"
-                  />
-                  <label
-                    htmlFor="hc-evidence-input"
-                    className="flex cursor-pointer flex-col items-center gap-1.5"
-                  >
-                    <Upload className="h-5 w-5 text-primary" />
-                    <span className="text-xs font-semibold text-foreground">
-                      Klik untuk memilih file bukti
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Format: Foto (JPG, PNG, WEBP), PDF, Excel (XLSX, XLS) ·
-                      Maks. 10 MB per file
-                    </span>
-                  </label>
-                </div>
-
-                {fileError && (
-                  <p className="text-xs font-medium text-danger-title">
-                    {fileError}
-                  </p>
-                )}
-
-                {selectedFiles.length > 0 && (
-                  <div className="space-y-1.5">
-                    {selectedFiles.map((file, idx) => {
-                      const kind = getEvidenceKind(file.type || file.name);
-                      const Icon =
-                        kind === "image"
-                          ? ImageIcon
-                          : kind === "pdf"
-                            ? FileText
-                            : FileSpreadsheet;
-                      return (
-                        <div
-                          key={`${file.name}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Icon className="h-4 w-4 shrink-0 text-primary" />
-                            <span className="truncate font-medium text-foreground">
-                              {file.name}
-                            </span>
-                            <span className="shrink-0 text-[11px] text-muted-foreground">
-                              ({formatFileSize(file.size)})
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeSelectedFile(idx)}
-                            className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-secondary hover:text-danger-title"
-                            aria-label={`Hapus ${file.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <DialogFooter className="gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={closeUpdateDialog}
-                  disabled={isSubmitting}
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="gap-1.5"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Mengirim...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-4 w-4" />
-                      Kirim untuk Validasi
-                    </>
-                  )}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+      {updatingActivity && (
+        <ActivityUpdateProgressDialog
+          key={updatingActivity.id}
+          activity={updatingActivity}
+          onClose={() => setUpdatingActivity(null)}
+          onFeedback={setFeedback}
+          onUploadedRefresh={() => router.refresh()}
+        />
+      )}
 
       <Dialog
         open={Boolean(historyActivity)}
         onOpenChange={(open) => !open && setHistoryActivity(null)}
       >
-        <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Riwayat Progres &amp; Bukti Kerja</DialogTitle>
-            {historyActivity && (
+        {historyActivity && (
+          <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Riwayat Progres &amp; Bukti Kerja</DialogTitle>
               <DialogDescription>
                 {historyActivity.title} — {historyActivity.programTitle}
               </DialogDescription>
-            )}
-          </DialogHeader>
+            </DialogHeader>
 
-          {historyActivity && (
             <div className="space-y-4">
               {historyActivity.updates.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
@@ -1166,18 +822,18 @@ export function HcActivitiesWorkspace({
                 ))
               )}
             </div>
-          )}
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setHistoryActivity(null)}
-            >
-              Tutup
-            </Button>
-          </DialogFooter>
-        </DialogContent>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setHistoryActivity(null)}
+              >
+                Tutup
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
       </Dialog>
 
       <HcEvidencePreviewDialog
@@ -1185,5 +841,356 @@ export function HcActivitiesWorkspace({
         onClose={() => setPreviewEvidence(null)}
       />
     </div>
+  );
+}
+
+interface ActivityUpdateProgressDialogProps {
+  activity: HcActivityExecutionItem;
+  onClose: () => void;
+  onFeedback: (feedback: { type: "success" | "error"; text: string }) => void;
+  onUploadedRefresh: () => void;
+}
+
+function ActivityUpdateProgressDialog({
+  activity,
+  onClose,
+  onFeedback,
+  onUploadedRefresh,
+}: ActivityUpdateProgressDialogProps) {
+  const [progressPctInput, setProgressPctInput] = useState<string>(() =>
+    String(activity.progress_pct)
+  );
+  const [budgetActualInput, setBudgetActualInput] = useState<string>(() =>
+    String(activity.budget_actual)
+  );
+  const [progressNoteInput, setProgressNoteInput] = useState<string>("");
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function handleClose() {
+    if (isSubmitting) return;
+    onClose();
+  }
+
+  function handleFileSelection(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setFileError(null);
+
+    const incoming = Array.from(fileList);
+    if (
+      selectedFiles.length + incoming.length >
+      HC_EVIDENCE_MAX_FILES_PER_UPLOAD
+    ) {
+      setFileError(
+        `Maksimal ${HC_EVIDENCE_MAX_FILES_PER_UPLOAD} file dalam satu kali pengiriman.`
+      );
+      return;
+    }
+
+    const validIncoming: File[] = [];
+    for (const file of incoming) {
+      const check = validateEvidenceFileMeta({
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+      });
+      if (!check.valid) {
+        setFileError(check.error);
+        return;
+      }
+      validIncoming.push(file);
+    }
+
+    setSelectedFiles((prev) => [...prev, ...validIncoming]);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  function removeSelectedFile(index: number) {
+    setSelectedFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setFileError(null);
+  }
+
+  async function handleSubmitProgress(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitError(null);
+    setFileError(null);
+    setIsSubmitting(true);
+
+    try {
+      const pct = Number(progressPctInput);
+      const budget = Number(budgetActualInput);
+
+      const res = await submitActivityProgressAction({
+        activityId: activity.id,
+        reportedProgressPct: pct,
+        reportedBudgetActual: budget,
+        progressNote: progressNoteInput,
+      });
+
+      if (!res.success) {
+        setSubmitError(
+          res.error ?? "Gagal mengirim update progres aktivitas."
+        );
+        return;
+      }
+
+      if (!res.data) {
+        setSubmitError("Gagal mengirim update progres aktivitas.");
+        return;
+      }
+
+      if (selectedFiles.length > 0) {
+        const fd = new FormData();
+        fd.append("activityId", activity.id);
+        fd.append("activityUpdateId", res.data.id);
+        for (const file of selectedFiles) {
+          fd.append("files", file);
+        }
+
+        const uploadRes = await fetch("/api/hc/evidences", {
+          method: "POST",
+          body: fd,
+        });
+        const uploadBody = await uploadRes.json().catch(() => ({}));
+
+        if (!uploadRes.ok) {
+          onFeedback({
+            type: "error",
+            text: `Progres tercatat, namun upload bukti gagal: ${
+              uploadBody.error ?? "Terjadi kesalahan upload."
+            }`,
+          });
+          onClose();
+          onUploadedRefresh();
+          return;
+        }
+      }
+
+      onFeedback({
+        type: "success",
+        text:
+          selectedFiles.length > 0
+            ? `Progres aktivitas & ${selectedFiles.length} file bukti berhasil dikirim untuk validasi.`
+            : "Progres aktivitas berhasil dikirim untuk validasi Supervisor / HC Head.",
+      });
+      onClose();
+      if (selectedFiles.length > 0) {
+        onUploadedRefresh();
+      }
+    } catch {
+      setSubmitError("Terjadi kesalahan jaringan saat mengirim progres.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Update Progres Aktivitas</DialogTitle>
+          <DialogDescription>
+            {activity.title} — {activity.programTitle}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmitProgress} className="space-y-4">
+          {activity.status === "needs_correction" &&
+            activity.last_validation_note && (
+              <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger-title">
+                <p className="font-semibold">Catatan Koreksi Sebelumnya:</p>
+                <p className="mt-1 whitespace-pre-wrap">
+                  {activity.last_validation_note}
+                </p>
+              </div>
+            )}
+
+          {submitError && (
+            <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-title">
+              {submitError}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="hc-progress-pct">
+                Persentase Progres (0–100%) *
+              </Label>
+              <span className="text-xs font-semibold text-primary">
+                Saat ini: {activity.progress_pct}%
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Number(progressPctInput) || 0}
+                onChange={(e) => setProgressPctInput(e.target.value)}
+                className="h-2 flex-1 cursor-pointer accent-primary"
+              />
+              <div className="flex items-center gap-1">
+                <Input
+                  id="hc-progress-pct"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  required
+                  value={progressPctInput}
+                  onChange={(e) => setProgressPctInput(e.target.value)}
+                  className="w-24 text-right"
+                />
+                <span className="text-xs font-semibold text-muted-foreground">
+                  %
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="hc-budget-actual">
+                Realisasi Anggaran Aktivitas (Rp) *
+              </Label>
+              <span className="text-xs text-muted-foreground">
+                Rencana: {formatIdr(activity.budget_plan)}
+              </span>
+            </div>
+            <Input
+              id="hc-budget-actual"
+              type="number"
+              min={0}
+              step="1000"
+              required
+              value={budgetActualInput}
+              onChange={(e) => setBudgetActualInput(e.target.value)}
+            />
+            {Number(budgetActualInput) > activity.budget_plan && (
+              <p className="text-[11px] font-medium text-danger-title">
+                Realisasi melebihi rencana anggaran sebesar{" "}
+                {formatIdr(Number(budgetActualInput) - activity.budget_plan)}.
+                Pastikan alasan dijelaskan pada catatan pelaksanaan.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="hc-progress-note">Catatan Pelaksanaan *</Label>
+            <Textarea
+              id="hc-progress-note"
+              rows={4}
+              required
+              minLength={3}
+              placeholder="Jelaskan capaian pekerjaan, kendala (jika ada), dan ringkasan bukti kerja yang dilampirkan..."
+              value={progressNoteInput}
+              onChange={(e) => setProgressNoteInput(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Unggah Bukti Kerja (Multi-File Evidence)</Label>
+            <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-center">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={HC_EVIDENCE_ACCEPT_ATTR}
+                onChange={(e) => handleFileSelection(e.target.files)}
+                className="hidden"
+                id="hc-evidence-input"
+              />
+              <label
+                htmlFor="hc-evidence-input"
+                className="flex cursor-pointer flex-col items-center gap-1.5"
+              >
+                <Upload className="h-5 w-5 text-primary" />
+                <span className="text-xs font-semibold text-foreground">
+                  Klik untuk memilih file bukti
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Format: Foto (JPG, PNG, WEBP), PDF, Excel (XLSX, XLS) · Maks.
+                  10 MB per file
+                </span>
+              </label>
+            </div>
+
+            {fileError && (
+              <p className="text-xs font-medium text-danger-title">
+                {fileError}
+              </p>
+            )}
+
+            {selectedFiles.length > 0 && (
+              <div className="space-y-1.5">
+                {selectedFiles.map((file, idx) => {
+                  const kind = getEvidenceKind(file.type || file.name);
+                  const Icon =
+                    kind === "image"
+                      ? ImageIcon
+                      : kind === "pdf"
+                        ? FileText
+                        : FileSpreadsheet;
+                  return (
+                    <div
+                      key={`${file.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Icon className="h-4 w-4 shrink-0 text-primary" />
+                        <span className="truncate font-medium text-foreground">
+                          {file.name}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          ({formatFileSize(file.size)})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeSelectedFile(idx)}
+                        className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-secondary hover:text-danger-title"
+                        aria-label={`Hapus ${file.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              disabled={isSubmitting}
+            >
+              Batal
+            </Button>
+            <Button type="submit" disabled={isSubmitting} className="gap-1.5">
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Mengirim...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  Kirim untuk Validasi
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
     "/api/export": ["./public/branding/**/*", "./public/fonts/**/*"],
   },
   experimental: {
-    optimizePackageImports: ["radix-ui", "@xyflow/react"],
+    optimizePackageImports: ["lucide-react", "radix-ui", "@xyflow/react"],
     staleTimes: {
       dynamic: 30,
       static: 180,

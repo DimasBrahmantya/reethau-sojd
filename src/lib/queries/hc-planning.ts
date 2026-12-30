@@ -64,6 +64,19 @@ export interface HcSettingsData {
   auditLogs: HcAuditLogWithActor[];
 }
 
+export interface HcBaseContext {
+  planningYears: HcPlanningYearRow[];
+  activeYear: HcPlanningYearRow | null;
+  hcMembers: HcMemberOption[];
+  profileNameMap: Map<string, string>;
+}
+
+const HC_ROLE_WEIGHT: Record<HcRole, number> = {
+  hc_head: 1,
+  hc_supervisor: 2,
+  hc_pic: 3,
+};
+
 function toNumber(value: unknown, fallback = 0): number {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
@@ -86,64 +99,43 @@ function normalizeDeliverables(raw: unknown): string[] {
     .filter((item) => item.length > 0);
 }
 
-/**
- * Loads all active HC members from `hc_members` joined with `profiles.full_name`.
- */
-export async function listActiveHcMembers(): Promise<HcMemberOption[]> {
-  const supabase = await createClient();
-  const { data: members } = await supabase
-    .from("hc_members")
-    .select("profile_id, hc_role, is_active")
-    .eq("is_active", true);
-
-  const memberRows = members ?? [];
-  if (memberRows.length === 0) return [];
-
-  const profileIds = memberRows.map((m) => m.profile_id);
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id, full_name")
-    .in("id", profileIds);
-
-  const nameMap = new Map<string, string>();
-  for (const p of profiles ?? []) {
-    nameMap.set(p.id, p.full_name);
-  }
-
-  const roleWeight: Record<HcRole, number> = {
-    hc_head: 1,
-    hc_supervisor: 2,
-    hc_pic: 3,
-  };
-
+function buildHcMemberOptions(
+  memberRows: Array<{ profile_id: string; hc_role: string; is_active: boolean }>,
+  profileNameMap: Map<string, string>
+): HcMemberOption[] {
   return memberRows
     .map((m) => ({
       profileId: m.profile_id,
-      fullName: nameMap.get(m.profile_id) ?? "Anggota HC",
+      fullName: profileNameMap.get(m.profile_id) ?? "Anggota HC",
       hcRole: m.hc_role as HcRole,
       isActive: Boolean(m.is_active),
     }))
     .sort((a, b) => {
-      const rw = roleWeight[a.hcRole] - roleWeight[b.hcRole];
+      const rw = HC_ROLE_WEIGHT[a.hcRole] - HC_ROLE_WEIGHT[b.hcRole];
       if (rw !== 0) return rw;
       return a.fullName.localeCompare(b.fullName, "id-ID");
     });
 }
 
 /**
- * Loads the complete Phase 2 Annual Planning workspace for the selected (or latest) planning year.
+ * Loads planning years, active HC members, and profile display names in ONE parallel DB roundtrip.
  */
-export async function getHcPlanningWorkspaceData(
-  selectedYearId?: string | null
-): Promise<HcPlanningWorkspaceData> {
+export async function loadHcBaseContext(
+  selectedYearId?: string | null,
+  options?: { preferLockedYear?: boolean }
+): Promise<HcBaseContext> {
   const supabase = await createClient();
 
-  const [yearsRes, hcMembers] = await Promise.all([
+  const [yearsRes, membersRes, profilesRes] = await Promise.all([
     supabase
       .from("hc_planning_years")
       .select("*")
       .order("year", { ascending: false }),
-    listActiveHcMembers(),
+    supabase
+      .from("hc_members")
+      .select("profile_id, hc_role, is_active")
+      .eq("is_active", true),
+    supabase.from("profiles").select("id, full_name"),
   ]);
 
   const planningYears = ((yearsRes.data ?? []) as HcPlanningYearRow[]).map(
@@ -153,9 +145,66 @@ export async function getHcPlanningWorkspaceData(
   const activeYear =
     (selectedYearId
       ? planningYears.find((y) => y.id === selectedYearId)
-      : null) ??
+      : undefined) ??
+    (options?.preferLockedYear
+      ? planningYears.find((y) => y.status === "locked")
+      : undefined) ??
     planningYears[0] ??
     null;
+
+  const profileNameMap = new Map<string, string>();
+  for (const p of profilesRes.data ?? []) {
+    profileNameMap.set(p.id, p.full_name);
+  }
+
+  const hcMembers = buildHcMemberOptions(membersRes.data ?? [], profileNameMap);
+
+  return {
+    planningYears,
+    activeYear,
+    hcMembers,
+    profileNameMap,
+  };
+}
+
+/**
+ * Loads all active HC members from `hc_members` joined with `profiles.full_name` in 1 parallel roundtrip.
+ */
+export async function listActiveHcMembers(): Promise<HcMemberOption[]> {
+  const supabase = await createClient();
+  const [membersRes, profilesRes] = await Promise.all([
+    supabase
+      .from("hc_members")
+      .select("profile_id, hc_role, is_active")
+      .eq("is_active", true),
+    supabase.from("profiles").select("id, full_name"),
+  ]);
+
+  const profileNameMap = new Map<string, string>();
+  for (const p of profilesRes.data ?? []) {
+    profileNameMap.set(p.id, p.full_name);
+  }
+
+  return buildHcMemberOptions(membersRes.data ?? [], profileNameMap);
+}
+
+interface RawProgramWithChildren extends HcProgramRow {
+  hc_program_kpis?: Array<
+    HcProgramKpiRow & {
+      hc_kpi_monthly_entries?: HcKpiMonthlyEntryRow[];
+    }
+  >;
+  hc_activities?: HcActivityRow[];
+}
+
+/**
+ * Loads the complete Phase 2 Annual Planning workspace in 2 parallel DB roundtrips.
+ */
+export async function getHcPlanningWorkspaceData(
+  selectedYearId?: string | null
+): Promise<HcPlanningWorkspaceData> {
+  const { planningYears, activeYear, hcMembers, profileNameMap } =
+    await loadHcBaseContext(selectedYearId);
 
   if (!activeYear) {
     return {
@@ -168,6 +217,8 @@ export async function getHcPlanningWorkspaceData(
       recentAuditLogs: [],
     };
   }
+
+  const supabase = await createClient();
 
   const [objectivesRes, workstreamsRes, programsRes, auditLogsRes] =
     await Promise.all([
@@ -185,7 +236,9 @@ export async function getHcPlanningWorkspaceData(
         .order("created_at", { ascending: true }),
       supabase
         .from("hc_programs")
-        .select("*")
+        .select(
+          "*, hc_program_kpis(*, hc_kpi_monthly_entries(*)), hc_activities(*)"
+        )
         .eq("planning_year_id", activeYear.id)
         .order("created_at", { ascending: true }),
       supabase
@@ -198,120 +251,8 @@ export async function getHcPlanningWorkspaceData(
 
   const objectives = (objectivesRes.data ?? []) as HcObjectiveRow[];
   const rawWorkstreams = (workstreamsRes.data ?? []) as HcWorkstreamRow[];
-  const rawPrograms = (programsRes.data ?? []) as HcProgramRow[];
+  const rawPrograms = (programsRes.data ?? []) as RawProgramWithChildren[];
   const rawAuditLogs = (auditLogsRes.data ?? []) as HcAuditLogRow[];
-
-  const programIds = rawPrograms.map((p) => p.id);
-
-  const [kpisRes, activitiesRes] =
-    programIds.length > 0
-      ? await Promise.all([
-          supabase
-            .from("hc_program_kpis")
-            .select("*")
-            .in("program_id", programIds)
-            .order("created_at", { ascending: true }),
-          supabase
-            .from("hc_activities")
-            .select("*")
-            .in("program_id", programIds)
-            .order("start_date", { ascending: true })
-            .order("created_at", { ascending: true }),
-        ])
-      : [{ data: [] }, { data: [] }];
-
-  const rawKpis = (kpisRes.data ?? []) as HcProgramKpiRow[];
-  const rawActivities = (activitiesRes.data ?? []) as HcActivityRow[];
-
-  const kpiIds = rawKpis.map((k) => k.id);
-
-  // Collect all referenced profile IDs for display names
-  const profileIdSet = new Set<string>();
-  for (const m of hcMembers) profileIdSet.add(m.profileId);
-  for (const p of rawPrograms) {
-    if (p.reviewed_by) profileIdSet.add(p.reviewed_by);
-  }
-  for (const a of rawActivities) {
-    if (a.pic_profile_id) profileIdSet.add(a.pic_profile_id);
-    if (a.supervisor_profile_id) profileIdSet.add(a.supervisor_profile_id);
-  }
-  for (const log of rawAuditLogs) {
-    if (log.actor_profile_id) profileIdSet.add(log.actor_profile_id);
-  }
-  const profileIds = Array.from(profileIdSet);
-
-  const [monthlyRes, profilesRes] = await Promise.all([
-    kpiIds.length > 0
-      ? supabase
-          .from("hc_kpi_monthly_entries")
-          .select("*")
-          .in("kpi_id", kpiIds)
-          .order("month", { ascending: true })
-      : Promise.resolve({ data: [] }),
-    profileIds.length > 0
-      ? supabase
-          .from("profiles")
-          .select("id, full_name")
-          .in("id", profileIds)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const rawMonthly = (monthlyRes.data ?? []) as HcKpiMonthlyEntryRow[];
-  const profileNameMap = new Map<string, string>();
-  for (const p of profilesRes.data ?? []) {
-    profileNameMap.set(p.id, p.full_name);
-  }
-
-  // Group monthly entries by kpi_id
-  const monthlyByKpi = new Map<string, HcKpiMonthlyEntryRow[]>();
-  for (const entry of rawMonthly) {
-    const normalized: HcKpiMonthlyEntryRow = {
-      ...entry,
-      month: toNumber(entry.month),
-      target_value: toNumber(entry.target_value),
-      actual_value: toNumber(entry.actual_value),
-      achievement_pct: toNumber(entry.achievement_pct),
-    };
-    const list = monthlyByKpi.get(entry.kpi_id) ?? [];
-    list.push(normalized);
-    monthlyByKpi.set(entry.kpi_id, list);
-  }
-
-  // Group KPIs by program_id
-  const kpisByProgram = new Map<string, HcProgramKpiWithMonthly[]>();
-  for (const kpi of rawKpis) {
-    const item: HcProgramKpiWithMonthly = {
-      ...kpi,
-      target_value: toNumber(kpi.target_value),
-      actual_value: toNumber(kpi.actual_value),
-      achievement_pct: toNumber(kpi.achievement_pct),
-      monthlyEntries: monthlyByKpi.get(kpi.id) ?? [],
-    };
-    const list = kpisByProgram.get(kpi.program_id) ?? [];
-    list.push(item);
-    kpisByProgram.set(kpi.program_id, list);
-  }
-
-  // Group activities by program_id
-  const activitiesByProgram = new Map<string, HcActivityWithNames[]>();
-  for (const act of rawActivities) {
-    const item: HcActivityWithNames = {
-      ...act,
-      weight: toNumber(act.weight, 1),
-      budget_plan: toNumber(act.budget_plan),
-      budget_actual: toNumber(act.budget_actual),
-      progress_pct: toNumber(act.progress_pct),
-      picName: act.pic_profile_id
-        ? (profileNameMap.get(act.pic_profile_id) ?? null)
-        : null,
-      supervisorName: act.supervisor_profile_id
-        ? (profileNameMap.get(act.supervisor_profile_id) ?? null)
-        : null,
-    };
-    const list = activitiesByProgram.get(act.program_id) ?? [];
-    list.push(item);
-    activitiesByProgram.set(act.program_id, list);
-  }
 
   const objectiveMap = new Map<string, HcObjectiveRow>();
   for (const obj of objectives) objectiveMap.set(obj.id, obj);
@@ -319,8 +260,55 @@ export async function getHcPlanningWorkspaceData(
   const workstreamMap = new Map<string, HcWorkstreamRow>();
   for (const ws of rawWorkstreams) workstreamMap.set(ws.id, ws);
 
-  const programs: HcProgramDetailed[] = rawPrograms.map((p) => {
+  const programs: HcProgramDetailed[] = rawPrograms.map((raw) => {
+    const { hc_program_kpis, hc_activities, ...p } = raw;
     const ws = workstreamMap.get(p.workstream_id);
+
+    const kpis: HcProgramKpiWithMonthly[] = (hc_program_kpis ?? [])
+      .map((rawKpi) => {
+        const { hc_kpi_monthly_entries, ...kpi } = rawKpi;
+        const monthlyEntries: HcKpiMonthlyEntryRow[] = (
+          hc_kpi_monthly_entries ?? []
+        )
+          .map((entry) => ({
+            ...entry,
+            month: toNumber(entry.month),
+            target_value: toNumber(entry.target_value),
+            actual_value: toNumber(entry.actual_value),
+            achievement_pct: toNumber(entry.achievement_pct),
+          }))
+          .sort((a, b) => a.month - b.month);
+
+        return {
+          ...kpi,
+          target_value: toNumber(kpi.target_value),
+          actual_value: toNumber(kpi.actual_value),
+          achievement_pct: toNumber(kpi.achievement_pct),
+          monthlyEntries,
+        };
+      })
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+    const activities: HcActivityWithNames[] = (hc_activities ?? [])
+      .map((act) => ({
+        ...act,
+        weight: toNumber(act.weight, 1),
+        budget_plan: toNumber(act.budget_plan),
+        budget_actual: toNumber(act.budget_actual),
+        progress_pct: toNumber(act.progress_pct),
+        picName: act.pic_profile_id
+          ? (profileNameMap.get(act.pic_profile_id) ?? null)
+          : null,
+        supervisorName: act.supervisor_profile_id
+          ? (profileNameMap.get(act.supervisor_profile_id) ?? null)
+          : null,
+      }))
+      .sort((a, b) => {
+        const sd = a.start_date.localeCompare(b.start_date);
+        if (sd !== 0) return sd;
+        return a.created_at.localeCompare(b.created_at);
+      });
+
     return {
       ...p,
       deliverables: normalizeDeliverables(p.deliverables),
@@ -332,14 +320,21 @@ export async function getHcPlanningWorkspaceData(
       reviewedByName: p.reviewed_by
         ? (profileNameMap.get(p.reviewed_by) ?? null)
         : null,
-      kpis: kpisByProgram.get(p.id) ?? [],
-      activities: activitiesByProgram.get(p.id) ?? [],
+      kpis,
+      activities,
     };
   });
 
+  const programsByWorkstream = new Map<string, HcProgramDetailed[]>();
+  for (const prog of programs) {
+    const list = programsByWorkstream.get(prog.workstream_id) ?? [];
+    list.push(prog);
+    programsByWorkstream.set(prog.workstream_id, list);
+  }
+
   const workstreams: HcWorkstreamWithObjective[] = rawWorkstreams.map((ws) => {
     const obj = ws.objective_id ? objectiveMap.get(ws.objective_id) : null;
-    const wsPrograms = programs.filter((p) => p.workstream_id === ws.id);
+    const wsPrograms = programsByWorkstream.get(ws.id) ?? [];
     const budgetPlanTotal = wsPrograms.reduce(
       (sum, p) => sum + p.budget_plan_total,
       0
@@ -370,19 +365,22 @@ export async function getHcPlanningWorkspaceData(
 }
 
 /**
- * Loads Planning Years & audit logs for `/hc/settings`.
+ * Loads Planning Years & audit logs for `/hc/settings` in 2 DB roundtrips.
  */
 export async function getHcSettingsData(
   selectedYearId?: string | null
 ): Promise<HcSettingsData> {
   const supabase = await createClient();
 
-  const { data: yearsData } = await supabase
-    .from("hc_planning_years")
-    .select("*")
-    .order("year", { ascending: false });
+  const [yearsRes, profilesRes] = await Promise.all([
+    supabase
+      .from("hc_planning_years")
+      .select("*")
+      .order("year", { ascending: false }),
+    supabase.from("profiles").select("id, full_name"),
+  ]);
 
-  const planningYears = ((yearsData ?? []) as HcPlanningYearRow[]).map(
+  const planningYears = ((yearsRes.data ?? []) as HcPlanningYearRow[]).map(
     normalizePlanningYear
   );
   const activeYear =
@@ -409,18 +407,8 @@ export async function getHcSettingsData(
     .limit(20);
 
   const logs = (rawLogs ?? []) as HcAuditLogRow[];
-  const actorIds = Array.from(new Set(logs.map((l) => l.actor_profile_id)));
-
-  const { data: profiles } =
-    actorIds.length > 0
-      ? await supabase
-          .from("profiles")
-          .select("id, full_name")
-          .in("id", actorIds)
-      : { data: [] };
-
   const nameMap = new Map<string, string>();
-  for (const p of profiles ?? []) {
+  for (const p of profilesRes.data ?? []) {
     nameMap.set(p.id, p.full_name);
   }
 

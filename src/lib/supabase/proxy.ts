@@ -1,16 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  getDefaultHomePath,
-  hasHcAccess,
-  isAdminRole,
-  isSuperadmin,
-} from "@/lib/auth/roles";
+import { getDefaultHomePath } from "@/lib/auth/roles";
 
 const PUBLIC_PATHS = ["/login"];
-const SUPERADMIN_ONLY_PATHS = ["/users"];
-const ADMIN_ONLY_PATHS = ["/settings"];
-const HC_MODULE_PATHS = ["/hc"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -85,43 +77,8 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(targetUrl);
   }
 
-  // Enforce role-restricted route protection at proxy layer as well
-  const isSuperadminPath = SUPERADMIN_ONLY_PATHS.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`)
-  );
-  const isAdminPath = ADMIN_ONLY_PATHS.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`)
-  );
-  const isHcPath = HC_MODULE_PATHS.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`)
-  );
-
-  if (userId && (isSuperadminPath || isAdminPath || isHcPath)) {
-    const [profileRes, hcMemberRes] = await Promise.all([
-      supabase.from("profiles").select("role").eq("id", userId).single(),
-      isHcPath
-        ? supabase
-            .from("hc_members")
-            .select("hc_role")
-            .eq("profile_id", userId)
-            .eq("is_active", true)
-            .maybeSingle()
-        : Promise.resolve({ data: null, error: null }),
-    ]);
-
-    const role = profileRes.data?.role;
-    const allowed = isSuperadminPath
-      ? isSuperadmin(role)
-      : isAdminPath
-        ? isAdminRole(role)
-        : hasHcAccess(role, hcMemberRes.data?.hc_role);
-
-    if (!allowed) {
-      const homeUrl = request.nextUrl.clone();
-      homeUrl.pathname = "/";
-      return NextResponse.redirect(homeUrl);
-    }
-  }
-
+  // Role-restricted routes (/hc/*, /users, etc.) enforce authorization inside their
+  // Server Component layouts & pages via React.cache()-deduplicated requireSession()
+  // / requireHcMember() / requireSuperadmin(), avoiding duplicate DB roundtrips here.
   return supabaseResponse;
 }

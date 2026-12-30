@@ -1119,7 +1119,8 @@ export function HcProgramsSection({
 
       {/* Program Create/Edit Dialog */}
       <Dialog open={progOpen} onOpenChange={setProgOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        {progOpen && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {editingProg
@@ -1239,7 +1240,8 @@ export function HcProgramsSection({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Program Delete Dialog */}
@@ -1247,7 +1249,8 @@ export function HcProgramsSection({
         open={Boolean(deleteProgTarget)}
         onOpenChange={(open) => !open && setDeleteProgTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        {deleteProgTarget && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Hapus Program?</DialogTitle>
             <DialogDescription>
@@ -1272,7 +1275,8 @@ export function HcProgramsSection({
               Hapus Program
             </Button>
           </DialogFooter>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Review Program Dialog (HC Head) */}
@@ -1280,7 +1284,8 @@ export function HcProgramsSection({
         open={Boolean(reviewTarget)}
         onOpenChange={(open) => !open && setReviewTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        {reviewTarget && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               {reviewDecision === "approve"
@@ -1339,7 +1344,8 @@ export function HcProgramsSection({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Reopen Approved Program Dialog (HC Head, only when year unlocked) */}
@@ -1347,7 +1353,8 @@ export function HcProgramsSection({
         open={Boolean(reopenTarget)}
         onOpenChange={(open) => !open && setReopenTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        {reopenTarget && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Buka Program untuk Revisi?</DialogTitle>
             <DialogDescription>
@@ -1388,12 +1395,14 @@ export function HcProgramsSection({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* KPI Create/Edit Dialog */}
       <Dialog open={kpiOpen} onOpenChange={setKpiOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        {kpiOpen && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {editingKpi ? "Edit KPI Program" : "Tambah KPI Program"}
@@ -1528,7 +1537,8 @@ export function HcProgramsSection({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* KPI Delete Dialog */}
@@ -1536,7 +1546,8 @@ export function HcProgramsSection({
         open={Boolean(deleteKpiTarget)}
         onOpenChange={(open) => !open && setDeleteKpiTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        {deleteKpiTarget && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Hapus KPI Program?</DialogTitle>
             <DialogDescription>
@@ -1561,12 +1572,14 @@ export function HcProgramsSection({
               Hapus
             </Button>
           </DialogFooter>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Activity Create/Edit Dialog */}
       <Dialog open={actOpen} onOpenChange={setActOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        {actOpen && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {editingAct ? "Edit Aktivitas Program" : "Tambah Aktivitas Program"}
@@ -1700,7 +1713,8 @@ export function HcProgramsSection({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
 
       {/* Activity Delete Dialog */}
@@ -1708,7 +1722,8 @@ export function HcProgramsSection({
         open={Boolean(deleteActTarget)}
         onOpenChange={(open) => !open && setDeleteActTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        {deleteActTarget && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Hapus Aktivitas?</DialogTitle>
             <DialogDescription>
@@ -1733,7 +1748,8 @@ export function HcProgramsSection({
               Hapus
             </Button>
           </DialogFooter>
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
     </div>
   );

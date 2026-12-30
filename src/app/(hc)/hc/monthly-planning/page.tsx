@@ -36,7 +36,7 @@ export default async function HcMonthlyPlanningPage({
 
   return (
     <HcMonthlyPlanningWorkspace
-      key={`${data.activeYear?.id ?? "none"}-${data.selectedMonth}-${data.activePlan?.updated_at ?? "empty"}`}
+      key={`${data.activeYear?.id ?? "none"}-${data.selectedMonth}`}
       data={data}
       isValidator={isValidator}
       isHead={isHead}

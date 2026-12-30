@@ -116,22 +116,6 @@ export function HcMonthlyReviewTab({
     [monthlyReviews, selectedMonth]
   );
 
-  const reviewSyncKey = `${activeYear.id}:${selectedMonth}:${currentMonthlyReview?.updated_at ?? ""}`;
-  const [syncedReviewKey, setSyncedReviewKey] = useState(reviewSyncKey);
-  const [reviewSummary, setReviewSummary] = useState<string>(
-    currentMonthlyReview?.summary ?? ""
-  );
-  const [deviationsNotes, setDeviationsNotes] = useState<string>(
-    currentMonthlyReview?.deviations_notes ?? ""
-  );
-  const [isSavingReview, setIsSavingReview] = useState(false);
-
-  if (syncedReviewKey !== reviewSyncKey) {
-    setSyncedReviewKey(reviewSyncKey);
-    setReviewSummary(currentMonthlyReview?.summary ?? "");
-    setDeviationsNotes(currentMonthlyReview?.deviations_notes ?? "");
-  }
-
   const thresholds: KpiThresholds = useMemo(
     () => ({
       onTrackMinPct: activeYear.on_track_min_pct,
@@ -266,32 +250,6 @@ export function HcMonthlyReviewTab({
     onFeedback({
       type: "success",
       text: res.data ? `${res.message ?? "Realisasi KPI disimpan."} Status: ${PERFORMANCE_STATUS_LABELS[res.data.status]} (${formatNumberId(res.data.achievementPct)}%).` : (res.message ?? "Realisasi KPI disimpan."),
-    });
-  }
-
-  async function handleSaveMonthlyReview(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSavingReview(true);
-
-    const res = await upsertMonthlyReviewAction({
-      planningYearId: activeYear.id,
-      month: selectedMonth,
-      summary: reviewSummary,
-      deviationsNotes,
-    });
-
-    setIsSavingReview(false);
-
-    if (!res.success) {
-      onFeedback({ type: "error", text: res.error });
-      return;
-    }
-
-    onFeedback({
-      type: "success",
-      text:
-        res.message ??
-        `Ringkasan Monthly Review ${MONTH_FULL_LABELS_ID[selectedMonth - 1]} ${activeYear.year} berhasil disimpan.`,
     });
   }
 
@@ -644,75 +602,16 @@ export function HcMonthlyReviewTab({
           </div>
         )}
       </section>
-      <section className="rounded-xl border border-border bg-card p-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="font-display text-sm font-bold text-foreground">
-              Ringkasan Monthly Review — {monthLabel} {activeYear.year}
-            </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Dokumentasikan capaian bulanan, identifikasi deviasi utama, dan
-              risiko yang perlu ditindaklanjuti.
-            </p>
-          </div>
-          {currentMonthlyReview?.reviewed_at && (
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-2.5 py-1 text-[11px] text-secondary-foreground">
-              <Calendar className="h-3.5 w-3.5" />
-              Terakhir diperbarui oleh {currentMonthlyReview.reviewedByName}{" "}
-              pada {formatDateTimeId(currentMonthlyReview.reviewed_at)}
-            </div>
-          )}
-        </div>
-
-        <form onSubmit={handleSaveMonthlyReview} className="mt-4 space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="monthly-summary">
-              Ringkasan Review Bulanan <span className="text-destructive">*</span>
-            </Label>
-            <Textarea
-              id="monthly-summary"
-              rows={3}
-              value={reviewSummary}
-              onChange={(e) => setReviewSummary(e.target.value)}
-              disabled={!isValidator || isSavingReview}
-              placeholder="Tuliskan ringkasan kinerja HC bulan ini, pencapaian utama, dan status program..."
-              required
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="monthly-deviations">
-              Catatan Deviasi &amp; Risiko Teridentifikasi
-            </Label>
-            <Textarea
-              id="monthly-deviations"
-              rows={3}
-              value={deviationsNotes}
-              onChange={(e) => setDeviationsNotes(e.target.value)}
-              disabled={!isValidator || isSavingReview}
-              placeholder="Catat akar masalah KPI At Risk/Critical, hambatan eksekusi, dan rencana mitigasi..."
-            />
-          </div>
-
-          {isValidator ? (
-            <div className="flex items-center justify-end">
-              <Button type="submit" disabled={isSavingReview}>
-                {isSavingReview ? (
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="mr-1.5 h-4 w-4" />
-                )}
-                Simpan Monthly Review ({monthLabel})
-              </Button>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Hanya HC Head atau HC Supervisor yang dapat menyimpan ringkasan
-              Monthly Review.
-            </p>
-          )}
-        </form>
-      </section>
+      <MonthlyReviewNotesForm
+        key={`${activeYear.id}:${selectedMonth}`}
+        planningYearId={activeYear.id}
+        planningYear={activeYear.year}
+        selectedMonth={selectedMonth}
+        monthLabel={monthLabel}
+        currentMonthlyReview={currentMonthlyReview}
+        isValidator={isValidator}
+        onFeedback={onFeedback}
+      />
 
       <Dialog
         open={Boolean(editingRow)}
@@ -720,7 +619,8 @@ export function HcMonthlyReviewTab({
           if (!open) setEditingRow(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        {editingRow && (
+          <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               Input Realisasi KPI — {monthLabel} {activeYear.year}
@@ -820,8 +720,135 @@ export function HcMonthlyReviewTab({
               </DialogFooter>
             </form>
           )}
-        </DialogContent>
+          </DialogContent>
+        )}
       </Dialog>
     </div>
+  );
+}
+
+interface MonthlyReviewNotesFormProps {
+  planningYearId: string;
+  planningYear: number;
+  selectedMonth: number;
+  monthLabel: string;
+  currentMonthlyReview: HcMonthlyReviewWithActor | null;
+  isValidator: boolean;
+  onFeedback: (feedback: { type: "success" | "error"; text: string }) => void;
+}
+
+function MonthlyReviewNotesForm({
+  planningYearId,
+  planningYear,
+  selectedMonth,
+  monthLabel,
+  currentMonthlyReview,
+  isValidator,
+  onFeedback,
+}: MonthlyReviewNotesFormProps) {
+  const [reviewSummary, setReviewSummary] = useState<string>(
+    currentMonthlyReview?.summary ?? ""
+  );
+  const [deviationsNotes, setDeviationsNotes] = useState<string>(
+    currentMonthlyReview?.deviations_notes ?? ""
+  );
+  const [isSavingReview, setIsSavingReview] = useState(false);
+
+  async function handleSaveMonthlyReview(e: React.FormEvent) {
+    e.preventDefault();
+    setIsSavingReview(true);
+
+    const res = await upsertMonthlyReviewAction({
+      planningYearId,
+      month: selectedMonth,
+      summary: reviewSummary,
+      deviationsNotes,
+    });
+
+    setIsSavingReview(false);
+
+    if (!res.success) {
+      onFeedback({ type: "error", text: res.error });
+      return;
+    }
+
+    onFeedback({
+      type: "success",
+      text:
+        res.message ??
+        `Ringkasan Monthly Review ${monthLabel} ${planningYear} berhasil disimpan.`,
+    });
+  }
+
+  return (
+    <section className="rounded-xl border border-border bg-card p-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="font-display text-sm font-bold text-foreground">
+            Ringkasan Monthly Review — {monthLabel} {planningYear}
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Dokumentasikan capaian bulanan, identifikasi deviasi utama, dan
+            risiko yang perlu ditindaklanjuti.
+          </p>
+        </div>
+        {currentMonthlyReview?.reviewed_at && (
+          <div className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-2.5 py-1 text-[11px] text-secondary-foreground">
+            <Calendar className="h-3.5 w-3.5" />
+            Terakhir diperbarui oleh {currentMonthlyReview.reviewedByName} pada{" "}
+            {formatDateTimeId(currentMonthlyReview.reviewed_at)}
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={handleSaveMonthlyReview} className="mt-4 space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="monthly-summary">
+            Ringkasan Review Bulanan <span className="text-destructive">*</span>
+          </Label>
+          <Textarea
+            id="monthly-summary"
+            rows={3}
+            value={reviewSummary}
+            onChange={(e) => setReviewSummary(e.target.value)}
+            disabled={!isValidator || isSavingReview}
+            placeholder="Tuliskan ringkasan kinerja HC bulan ini, pencapaian utama, dan status program..."
+            required
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="monthly-deviations">
+            Catatan Deviasi &amp; Risiko Teridentifikasi
+          </Label>
+          <Textarea
+            id="monthly-deviations"
+            rows={3}
+            value={deviationsNotes}
+            onChange={(e) => setDeviationsNotes(e.target.value)}
+            disabled={!isValidator || isSavingReview}
+            placeholder="Catat akar masalah KPI At Risk/Critical, hambatan eksekusi, dan rencana mitigasi..."
+          />
+        </div>
+
+        {isValidator ? (
+          <div className="flex items-center justify-end">
+            <Button type="submit" disabled={isSavingReview}>
+              {isSavingReview ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="mr-1.5 h-4 w-4" />
+              )}
+              Simpan Monthly Review ({monthLabel})
+            </Button>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Hanya HC Head atau HC Supervisor yang dapat menyimpan ringkasan
+            Monthly Review.
+          </p>
+        )}
+      </form>
+    </section>
   );
 }

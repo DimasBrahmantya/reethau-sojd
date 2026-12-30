@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useDeferredValue, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -80,6 +80,7 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
   const [programFilter, setProgramFilter] = useState<string>("all");
   const [picFilter, setPicFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -90,15 +91,6 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
     item: HcValidationQueueItem;
     decision: "approved" | "returned";
   } | null>(null);
-  const [decisionNote, setDecisionNote] = useState<string>("");
-  const [decisionError, setDecisionError] = useState<string | null>(null);
-  const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
-  const [kpiUpdateMonth, setKpiUpdateMonth] = useState<number>(
-    new Date().getMonth() + 1
-  );
-  const [kpiActualInputs, setKpiActualInputs] = useState<
-    Record<string, { enabled: boolean; value: string }>
-  >({});
 
   const [previewEvidence, setPreviewEvidence] = useState<HcEvidenceItem | null>(
     null
@@ -125,7 +117,7 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
 
   const displayedItems = useMemo(() => {
     const source = activeTab === "pending" ? pendingUpdates : processedUpdates;
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return source.filter((item) => {
       if (
         workstreamFilter !== "all" &&
@@ -161,7 +153,7 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
     workstreamFilter,
     programFilter,
     picFilter,
-    searchQuery,
+    deferredSearchQuery,
   ]);
 
   function handleYearChange(yearId: string) {
@@ -188,92 +180,6 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
     decision: "approved" | "returned"
   ) {
     setDecisionTarget({ item, decision });
-    setDecisionNote("");
-    setDecisionError(null);
-    const dueMonth = Number.parseInt(item.activity.due_date.slice(5, 7), 10);
-    setKpiUpdateMonth(
-      Number.isInteger(dueMonth) && dueMonth >= 1 && dueMonth <= 12
-        ? dueMonth
-        : new Date().getMonth() + 1
-    );
-    const initialKpiInputs: Record<string, { enabled: boolean; value: string }> =
-      {};
-    for (const kpi of item.programKpis) {
-      initialKpiInputs[kpi.id] = {
-        enabled: false,
-        value: String(kpi.actual_value),
-      };
-    }
-    setKpiActualInputs(initialKpiInputs);
-  }
-
-  function closeDecisionDialog() {
-    if (isSubmittingDecision) return;
-    setDecisionTarget(null);
-    setDecisionNote("");
-    setDecisionError(null);
-  }
-
-  async function handleConfirmDecision(e: React.FormEvent) {
-    e.preventDefault();
-    if (!decisionTarget) return;
-
-    if (
-      decisionTarget.decision === "returned" &&
-      decisionNote.trim().length < 3
-    ) {
-      setDecisionError(
-        "Catatan koreksi wajib diisi (minimal 3 karakter) saat mengembalikan progres ke PIC."
-      );
-      return;
-    }
-
-    setDecisionError(null);
-    setIsSubmittingDecision(true);
-
-    try {
-      const kpiUpdates =
-        decisionTarget.decision === "approved"
-          ? Object.entries(kpiActualInputs)
-              .filter(([, cfg]) => cfg.enabled)
-              .map(([kpiId, cfg]) => ({
-                kpiId,
-                month: kpiUpdateMonth,
-                actualValue: Number(cfg.value) || 0,
-              }))
-          : [];
-
-      const res = await validateActivityUpdateAction({
-        updateId: decisionTarget.item.update.id,
-        decision: decisionTarget.decision,
-        validationNote: decisionNote.trim() || null,
-        planningYearId: activeYear?.id,
-        kpiUpdates: kpiUpdates.length > 0 ? kpiUpdates : undefined,
-      });
-
-      if (!res.success) {
-        setDecisionError(
-          res.error ?? "Gagal memproses validasi progres aktivitas."
-        );
-        return;
-      }
-
-      setFeedback({
-        type: "success",
-        text:
-          res.message ??
-          (decisionTarget.decision === "approved"
-            ? "Update progres disetujui."
-            : "Update progres dikembalikan ke PIC untuk koreksi."),
-      });
-      setDecisionTarget(null);
-      setDecisionNote("");
-      router.refresh();
-    } catch {
-      setDecisionError("Terjadi kesalahan jaringan saat memproses validasi.");
-    } finally {
-      setIsSubmittingDecision(false);
-    }
   }
   return (
     <div className="flex flex-1 flex-col">
@@ -722,214 +628,317 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
         )}
       </div>
 
-      <Dialog
-        open={Boolean(decisionTarget)}
-        onOpenChange={(open) => !open && closeDecisionDialog()}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              {decisionTarget?.decision === "approved"
-                ? "Setujui Progres Aktivitas (Valid)"
-                : "Return for Correction"}
-            </DialogTitle>
-            {decisionTarget && (
-              <DialogDescription>
-                {decisionTarget.item.activity.title} —{" "}
-                {decisionTarget.item.program.title}
-              </DialogDescription>
-            )}
-          </DialogHeader>
-
-          {decisionTarget && (
-            <form onSubmit={handleConfirmDecision} className="space-y-4">
-              {decisionTarget.decision === "approved" ? (
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-brand-muted bg-brand-soft p-3 text-xs text-brand-text">
-                    Menyetujui kiriman ini akan memperbarui status aktivitas
-                    menjadi{" "}
-                    <strong>
-                      {decisionTarget.item.update.reported_progress_pct >= 100
-                        ? "Selesai (100%)"
-                        : `Berjalan (${decisionTarget.item.update.reported_progress_pct}%)`}
-                    </strong>{" "}
-                    serta menghitung ulang progres program dan total realisasi
-                    anggaran program secara atomik.
-                  </div>
-
-                  {decisionTarget.item.programKpis.length > 0 && (
-                    <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-foreground">
-                          Update Realisasi KPI Program (Opsional)
-                        </p>
-                        <select
-                          aria-label="Bulan Realisasi KPI"
-                          value={kpiUpdateMonth}
-                          onChange={(e) =>
-                            setKpiUpdateMonth(Number(e.target.value))
-                          }
-                          className="h-7 rounded border border-input bg-background px-2 text-xs"
-                        >
-                          {MONTH_FULL_LABELS_ID.map((mLabel, idx) => (
-                            <option key={mLabel} value={idx + 1}>
-                              {mLabel}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Centang KPI yang realisasinya ikut berubah dari aktivitas
-                        ini agar langsung tersinkronisasi ke Monthly Review &
-                        Dashboard HC.
-                      </p>
-                      <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
-                        {decisionTarget.item.programKpis.map((kpi) => {
-                          const state = kpiActualInputs[kpi.id] ?? {
-                            enabled: false,
-                            value: String(kpi.actual_value),
-                          };
-                          return (
-                            <div
-                              key={kpi.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-xs"
-                            >
-                              <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={state.enabled}
-                                  onChange={(e) =>
-                                    setKpiActualInputs((prev) => ({
-                                      ...prev,
-                                      [kpi.id]: {
-                                        ...state,
-                                        enabled: e.target.checked,
-                                      },
-                                    }))
-                                  }
-                                  className="h-3.5 w-3.5 accent-primary"
-                                />
-                                <span>
-                                  <span className="font-medium text-foreground">
-                                    {kpi.name}
-                                  </span>{" "}
-                                  <span className="text-[11px] text-muted-foreground">
-                                    ({KPI_FREQUENCY_LABELS[kpi.tracking_frequency]}{" "}
-                                    · Target {kpi.target_value} {kpi.unit})
-                                  </span>
-                                </span>
-                              </label>
-                              {state.enabled && (
-                                <div className="flex items-center gap-1.5">
-                                  <Input
-                                    type="number"
-                                    step="any"
-                                    min={0}
-                                    value={state.value}
-                                    onChange={(e) =>
-                                      setKpiActualInputs((prev) => ({
-                                        ...prev,
-                                        [kpi.id]: {
-                                          ...state,
-                                          value: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                    className="h-7 w-24 text-xs"
-                                  />
-                                  <span className="text-[11px] text-muted-foreground">
-                                    {kpi.unit}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger-title">
-                  Status aktivitas akan dikembalikan ke{" "}
-                  <strong>Perlu Koreksi (needs_correction)</strong> agar PIC
-                  dapat memperbaiki progres, realisasi budget, atau bukti kerja.
-                </div>
-              )}
-
-              {decisionError && (
-                <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-title">
-                  {decisionError}
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="hc-validation-note">
-                  {decisionTarget.decision === "returned"
-                    ? "Catatan Koreksi (Wajib diisi) *"
-                    : "Catatan Validasi (Opsional)"}
-                </Label>
-                <Textarea
-                  id="hc-validation-note"
-                  rows={4}
-                  required={decisionTarget.decision === "returned"}
-                  minLength={decisionTarget.decision === "returned" ? 3 : 0}
-                  placeholder={
-                    decisionTarget.decision === "returned"
-                      ? "Jelaskan bagian progres, angka budget, atau bukti kerja yang perlu diperbaiki PIC..."
-                      : "Tambahkan catatan persetujuan jika diperlukan..."
-                  }
-                  value={decisionNote}
-                  onChange={(e) => setDecisionNote(e.target.value)}
-                />
-              </div>
-
-              <DialogFooter className="gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={closeDecisionDialog}
-                  disabled={isSubmittingDecision}
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isSubmittingDecision}
-                  variant={
-                    decisionTarget.decision === "returned"
-                      ? "destructive"
-                      : "default"
-                  }
-                  className="gap-1.5"
-                >
-                  {isSubmittingDecision ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Memproses...
-                    </>
-                  ) : decisionTarget.decision === "approved" ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4" />
-                      Konfirmasi Valid (Setujui)
-                    </>
-                  ) : (
-                    <>
-                      <RotateCcw className="h-4 w-4" />
-                      Kembalikan ke PIC
-                    </>
-                  )}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+      {decisionTarget && (
+        <ValidationDecisionDialog
+          key={`${decisionTarget.item.update.id}-${decisionTarget.decision}`}
+          target={decisionTarget}
+          planningYearId={activeYear?.id}
+          onClose={() => setDecisionTarget(null)}
+          onFeedback={setFeedback}
+        />
+      )}
 
       <HcEvidencePreviewDialog
         evidence={previewEvidence}
         onClose={() => setPreviewEvidence(null)}
       />
     </div>
+  );
+}
+
+interface ValidationDecisionDialogProps {
+  target: {
+    item: HcValidationQueueItem;
+    decision: "approved" | "returned";
+  };
+  planningYearId?: string;
+  onClose: () => void;
+  onFeedback: (feedback: { type: "success" | "error"; text: string }) => void;
+}
+
+function ValidationDecisionDialog({
+  target,
+  planningYearId,
+  onClose,
+  onFeedback,
+}: ValidationDecisionDialogProps) {
+  const [decisionNote, setDecisionNote] = useState<string>("");
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
+  const [kpiUpdateMonth, setKpiUpdateMonth] = useState<number>(() => {
+    const dueMonth = Number.parseInt(
+      target.item.activity.due_date.slice(5, 7),
+      10
+    );
+    return Number.isInteger(dueMonth) && dueMonth >= 1 && dueMonth <= 12
+      ? dueMonth
+      : new Date().getMonth() + 1;
+  });
+  const [kpiActualInputs, setKpiActualInputs] = useState<
+    Record<string, { enabled: boolean; value: string }>
+  >(() => {
+    const initial: Record<string, { enabled: boolean; value: string }> = {};
+    for (const kpi of target.item.programKpis) {
+      initial[kpi.id] = {
+        enabled: false,
+        value: String(kpi.actual_value),
+      };
+    }
+    return initial;
+  });
+
+  function handleClose() {
+    if (isSubmittingDecision) return;
+    onClose();
+  }
+
+  async function handleConfirmDecision(e: React.FormEvent) {
+    e.preventDefault();
+    if (target.decision === "returned" && decisionNote.trim().length < 3) {
+      setDecisionError(
+        "Catatan koreksi wajib diisi (minimal 3 karakter) saat mengembalikan progres ke PIC."
+      );
+      return;
+    }
+
+    setDecisionError(null);
+    setIsSubmittingDecision(true);
+
+    try {
+      const kpiUpdates =
+        target.decision === "approved"
+          ? Object.entries(kpiActualInputs)
+              .filter(([, cfg]) => cfg.enabled)
+              .map(([kpiId, cfg]) => ({
+                kpiId,
+                month: kpiUpdateMonth,
+                actualValue: Number(cfg.value) || 0,
+              }))
+          : [];
+
+      const res = await validateActivityUpdateAction({
+        updateId: target.item.update.id,
+        decision: target.decision,
+        validationNote: decisionNote.trim() || null,
+        planningYearId,
+        kpiUpdates: kpiUpdates.length > 0 ? kpiUpdates : undefined,
+      });
+
+      if (!res.success) {
+        setDecisionError(
+          res.error ?? "Gagal memproses validasi progres aktivitas."
+        );
+        return;
+      }
+
+      onFeedback({
+        type: "success",
+        text:
+          res.message ??
+          (target.decision === "approved"
+            ? "Update progres disetujui."
+            : "Update progres dikembalikan ke PIC untuk koreksi."),
+      });
+      onClose();
+    } catch {
+      setDecisionError("Terjadi kesalahan jaringan saat memproses validasi.");
+    } finally {
+      setIsSubmittingDecision(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {target.decision === "approved"
+              ? "Setujui Progres Aktivitas (Valid)"
+              : "Return for Correction"}
+          </DialogTitle>
+          <DialogDescription>
+            {target.item.activity.title} — {target.item.program.title}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleConfirmDecision} className="space-y-4">
+          {target.decision === "approved" ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-brand-muted bg-brand-soft p-3 text-xs text-brand-text">
+                Menyetujui kiriman ini akan memperbarui status aktivitas menjadi{" "}
+                <strong>
+                  {target.item.update.reported_progress_pct >= 100
+                    ? "Selesai (100%)"
+                    : `Berjalan (${target.item.update.reported_progress_pct}%)`}
+                </strong>{" "}
+                serta menghitung ulang progres program dan total realisasi
+                anggaran program secara atomik.
+              </div>
+
+              {target.item.programKpis.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-foreground">
+                      Update Realisasi KPI Program (Opsional)
+                    </p>
+                    <select
+                      aria-label="Bulan Realisasi KPI"
+                      value={kpiUpdateMonth}
+                      onChange={(e) =>
+                        setKpiUpdateMonth(Number(e.target.value))
+                      }
+                      className="h-7 rounded border border-input bg-background px-2 text-xs"
+                    >
+                      {MONTH_FULL_LABELS_ID.map((mLabel, idx) => (
+                        <option key={mLabel} value={idx + 1}>
+                          {mLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Centang KPI yang realisasinya ikut berubah dari aktivitas
+                    ini agar langsung tersinkronisasi ke Monthly Review &amp;
+                    Dashboard HC.
+                  </p>
+                  <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                    {target.item.programKpis.map((kpi) => {
+                      const state = kpiActualInputs[kpi.id] ?? {
+                        enabled: false,
+                        value: String(kpi.actual_value),
+                      };
+                      return (
+                        <div
+                          key={kpi.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-xs"
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={state.enabled}
+                              onChange={(e) =>
+                                setKpiActualInputs((prev) => ({
+                                  ...prev,
+                                  [kpi.id]: {
+                                    ...state,
+                                    enabled: e.target.checked,
+                                  },
+                                }))
+                              }
+                              className="h-3.5 w-3.5 accent-primary"
+                            />
+                            <span>
+                              <span className="font-medium text-foreground">
+                                {kpi.name}
+                              </span>{" "}
+                              <span className="text-[11px] text-muted-foreground">
+                                ({KPI_FREQUENCY_LABELS[kpi.tracking_frequency]} ·
+                                Target {kpi.target_value} {kpi.unit})
+                              </span>
+                            </span>
+                          </label>
+                          {state.enabled && (
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                type="number"
+                                step="any"
+                                min={0}
+                                value={state.value}
+                                onChange={(e) =>
+                                  setKpiActualInputs((prev) => ({
+                                    ...prev,
+                                    [kpi.id]: {
+                                      ...state,
+                                      value: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="h-7 w-24 text-xs"
+                              />
+                              <span className="text-[11px] text-muted-foreground">
+                                {kpi.unit}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger-title">
+              Status aktivitas akan dikembalikan ke{" "}
+              <strong>Perlu Koreksi (needs_correction)</strong> agar PIC dapat
+              memperbaiki progres, realisasi budget, atau bukti kerja.
+            </div>
+          )}
+
+          {decisionError && (
+            <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-title">
+              {decisionError}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="hc-validation-note">
+              {target.decision === "returned"
+                ? "Catatan Koreksi (Wajib diisi) *"
+                : "Catatan Validasi (Opsional)"}
+            </Label>
+            <Textarea
+              id="hc-validation-note"
+              rows={4}
+              required={target.decision === "returned"}
+              minLength={target.decision === "returned" ? 3 : 0}
+              placeholder={
+                target.decision === "returned"
+                  ? "Jelaskan bagian progres, angka budget, atau bukti kerja yang perlu diperbaiki PIC..."
+                  : "Tambahkan catatan persetujuan jika diperlukan..."
+              }
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+            />
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              disabled={isSubmittingDecision}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmittingDecision}
+              variant={
+                target.decision === "returned" ? "destructive" : "default"
+              }
+              className="gap-1.5"
+            >
+              {isSubmittingDecision ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Memproses...
+                </>
+              ) : target.decision === "approved" ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4" />
+                  Konfirmasi Valid (Setujui)
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-4 w-4" />
+                  Kembalikan ke PIC
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -9,7 +9,7 @@ import {
   type KpiThresholds,
 } from "@/lib/hc/kpi-status";
 import {
-  listActiveHcMembers,
+  loadHcBaseContext,
   type HcMemberOption,
 } from "@/lib/queries/hc-planning";
 import { createClient } from "@/lib/supabase/server";
@@ -215,32 +215,39 @@ function resolveKpiValuesForMonth(
   };
 }
 
+interface RawReviewProgramWithKpis extends HcProgramRow {
+  hc_program_kpis?: Array<
+    HcProgramKpiRow & {
+      hc_kpi_monthly_entries?: HcKpiMonthlyEntryRow[];
+    }
+  >;
+}
+
+interface RawDashboardProgramWithChildren extends RawReviewProgramWithKpis {
+  hc_activities?: Array<
+    Pick<
+      HcActivityRow,
+      | "id"
+      | "program_id"
+      | "title"
+      | "pic_profile_id"
+      | "due_date"
+      | "progress_pct"
+      | "status"
+    > & {
+      hc_activity_updates?: Array<{ validation_status: string }>;
+    }
+  >;
+}
+
 /**
- * Loads all data required for `/hc/reviews` (Monthly Review, Corrective Actions, Quarterly Review).
+ * Loads all data required for `/hc/reviews` in 2 parallel DB roundtrips.
  */
 export async function getHcReviewsWorkspaceData(
   selectedYearId?: string | null
 ): Promise<HcReviewsWorkspaceData> {
-  const supabase = await createClient();
-
-  const [yearsRes, hcMembers] = await Promise.all([
-    supabase
-      .from("hc_planning_years")
-      .select("*")
-      .order("year", { ascending: false }),
-    listActiveHcMembers(),
-  ]);
-
-  const planningYears = ((yearsRes.data ?? []) as HcPlanningYearRow[]).map(
-    normalizePlanningYear
-  );
-
-  const activeYear =
-    (selectedYearId
-      ? planningYears.find((y) => y.id === selectedYearId)
-      : null) ??
-    planningYears[0] ??
-    null;
+  const { planningYears, activeYear, hcMembers, profileNameMap } =
+    await loadHcBaseContext(selectedYearId);
 
   if (!activeYear) {
     return {
@@ -256,6 +263,8 @@ export async function getHcReviewsWorkspaceData(
     };
   }
 
+  const supabase = await createClient();
+
   const [
     workstreamsRes,
     programsRes,
@@ -265,13 +274,13 @@ export async function getHcReviewsWorkspaceData(
   ] = await Promise.all([
     supabase
       .from("hc_workstreams")
-      .select("*")
+      .select("id, code, name, sort_order, created_at")
       .eq("planning_year_id", activeYear.id)
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
     supabase
       .from("hc_programs")
-      .select("*")
+      .select("*, hc_program_kpis(*, hc_kpi_monthly_entries(*))")
       .eq("planning_year_id", activeYear.id)
       .order("created_at", { ascending: true }),
     supabase
@@ -292,7 +301,7 @@ export async function getHcReviewsWorkspaceData(
   ]);
 
   const rawWorkstreams = (workstreamsRes.data ?? []) as HcWorkstreamRow[];
-  const rawPrograms = (programsRes.data ?? []) as HcProgramRow[];
+  const rawPrograms = (programsRes.data ?? []) as RawReviewProgramWithKpis[];
   const rawMonthlyReviews = (monthlyReviewsRes.data ??
     []) as HcMonthlyReviewRow[];
   const rawActions = (correctiveActionsRes.data ??
@@ -300,97 +309,48 @@ export async function getHcReviewsWorkspaceData(
   const rawQuarterlyReviews = (quarterlyReviewsRes.data ??
     []) as HcQuarterlyReviewRow[];
 
-  const programIds = rawPrograms.map((p) => p.id);
-
-  const kpisRes =
-    programIds.length > 0
-      ? await supabase
-          .from("hc_program_kpis")
-          .select("*")
-          .in("program_id", programIds)
-          .order("created_at", { ascending: true })
-      : { data: [] };
-
-  const rawKpis = (kpisRes.data ?? []) as HcProgramKpiRow[];
-  const kpiIds = rawKpis.map((k) => k.id);
-
-  const profileIdSet = new Set<string>();
-  for (const m of hcMembers) profileIdSet.add(m.profileId);
-  for (const mr of rawMonthlyReviews) {
-    if (mr.reviewed_by) profileIdSet.add(mr.reviewed_by);
-  }
-  for (const qr of rawQuarterlyReviews) {
-    if (qr.reviewed_by) profileIdSet.add(qr.reviewed_by);
-  }
-  for (const act of rawActions) {
-    if (act.owner_profile_id) profileIdSet.add(act.owner_profile_id);
-    if (act.created_by) profileIdSet.add(act.created_by);
-    if (act.closed_by) profileIdSet.add(act.closed_by);
-  }
-
-  const profileIds = Array.from(profileIdSet);
-
-  const [monthlyEntriesRes, profilesRes] = await Promise.all([
-    kpiIds.length > 0
-      ? supabase
-          .from("hc_kpi_monthly_entries")
-          .select("*")
-          .in("kpi_id", kpiIds)
-          .order("month", { ascending: true })
-      : Promise.resolve({ data: [] }),
-    profileIds.length > 0
-      ? supabase
-          .from("profiles")
-          .select("id, full_name")
-          .in("id", profileIds)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const rawMonthlyEntries = (monthlyEntriesRes.data ??
-    []) as HcKpiMonthlyEntryRow[];
-  const profileNameMap = new Map<string, string>();
-  for (const p of profilesRes.data ?? []) {
-    profileNameMap.set(p.id, p.full_name);
-  }
-
   const workstreamMap = new Map<string, HcWorkstreamRow>();
   for (const ws of rawWorkstreams) workstreamMap.set(ws.id, ws);
 
-  const programMap = new Map<string, HcProgramRow>();
-  for (const prog of rawPrograms) programMap.set(prog.id, prog);
-
-  const entriesByKpi = new Map<string, HcKpiMonthlyEntryRow[]>();
-  for (const entry of rawMonthlyEntries) {
-    const normalized: HcKpiMonthlyEntryRow = {
-      ...entry,
-      month: toNumber(entry.month),
-      target_value: toNumber(entry.target_value),
-      actual_value: toNumber(entry.actual_value),
-      achievement_pct: toNumber(entry.achievement_pct),
-    };
-    const list = entriesByKpi.get(entry.kpi_id) ?? [];
-    list.push(normalized);
-    entriesByKpi.set(entry.kpi_id, list);
-  }
-
+  const programMap = new Map<string, RawReviewProgramWithKpis>();
   const kpiMap = new Map<string, HcProgramKpiRow>();
-  const kpis: HcReviewKpiItem[] = rawKpis.map((kpi) => {
-    kpiMap.set(kpi.id, kpi);
-    const prog = programMap.get(kpi.program_id);
-    const ws = prog ? workstreamMap.get(prog.workstream_id) : null;
-    return {
-      ...kpi,
-      target_value: toNumber(kpi.target_value),
-      actual_value: toNumber(kpi.actual_value),
-      achievement_pct: toNumber(kpi.achievement_pct),
-      programTitle: prog?.title ?? "Program HC",
-      programCode: prog?.code ?? null,
-      workstreamId: prog?.workstream_id ?? "",
-      workstreamName: ws?.name ?? "Workstream",
-      workstreamCode: ws?.code ?? null,
-      monthlyEntries: entriesByKpi.get(kpi.id) ?? [],
-    };
-  });
+  const kpis: HcReviewKpiItem[] = [];
+
+  for (const prog of rawPrograms) {
+    programMap.set(prog.id, prog);
+    const ws = workstreamMap.get(prog.workstream_id);
+    const sortedKpis = [...(prog.hc_program_kpis ?? [])].sort((a, b) =>
+      a.created_at.localeCompare(b.created_at)
+    );
+    for (const rawKpi of sortedKpis) {
+      const { hc_kpi_monthly_entries, ...kpi } = rawKpi;
+      kpiMap.set(kpi.id, kpi);
+      const monthlyEntries: HcKpiMonthlyEntryRow[] = (
+        hc_kpi_monthly_entries ?? []
+      )
+        .map((entry) => ({
+          ...entry,
+          month: toNumber(entry.month),
+          target_value: toNumber(entry.target_value),
+          actual_value: toNumber(entry.actual_value),
+          achievement_pct: toNumber(entry.achievement_pct),
+        }))
+        .sort((a, b) => a.month - b.month);
+
+      kpis.push({
+        ...kpi,
+        target_value: toNumber(kpi.target_value),
+        actual_value: toNumber(kpi.actual_value),
+        achievement_pct: toNumber(kpi.achievement_pct),
+        programTitle: prog.title ?? "Program HC",
+        programCode: prog.code ?? null,
+        workstreamId: prog.workstream_id,
+        workstreamName: ws?.name ?? "Workstream",
+        workstreamCode: ws?.code ?? null,
+        monthlyEntries,
+      });
+    }
+  }
 
   const programs: HcReviewProgramSummary[] = rawPrograms.map((p) => {
     const ws = workstreamMap.get(p.workstream_id);
@@ -463,19 +423,22 @@ export async function getHcReviewsWorkspaceData(
 }
 
 /**
- * Loads consolidated executive dashboard metrics for `/hc` (Annual HC Dashboard).
+ * Loads consolidated executive dashboard metrics for `/hc` in 2 parallel DB roundtrips.
  */
 export async function getHcDashboardData(
   selectedYearId?: string | null
 ): Promise<HcDashboardData> {
   const supabase = await createClient();
 
-  const { data: yearsData } = await supabase
-    .from("hc_planning_years")
-    .select("*")
-    .order("year", { ascending: false });
+  const [yearsRes, profilesRes] = await Promise.all([
+    supabase
+      .from("hc_planning_years")
+      .select("*")
+      .order("year", { ascending: false }),
+    supabase.from("profiles").select("id, full_name"),
+  ]);
 
-  const planningYears = ((yearsData ?? []) as HcPlanningYearRow[]).map(
+  const planningYears = ((yearsRes.data ?? []) as HcPlanningYearRow[]).map(
     normalizePlanningYear
   );
 
@@ -512,21 +475,28 @@ export async function getHcDashboardData(
     };
   }
 
+  const profileNameMap = new Map<string, string>();
+  for (const p of profilesRes.data ?? []) {
+    profileNameMap.set(p.id, p.full_name);
+  }
+
   const [objectivesRes, workstreamsRes, programsRes, actionsRes] =
     await Promise.all([
       supabase
         .from("hc_objectives")
-        .select("*")
+        .select("id, code, title")
         .eq("planning_year_id", activeYear.id),
       supabase
         .from("hc_workstreams")
-        .select("*")
+        .select("id, objective_id, code, name, sort_order, created_at")
         .eq("planning_year_id", activeYear.id)
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true }),
       supabase
         .from("hc_programs")
-        .select("*")
+        .select(
+          "id, workstream_id, code, title, approval_status, progress_pct, budget_plan_total, budget_actual_total, created_at, hc_program_kpis(*, hc_kpi_monthly_entries(*)), hc_activities(id, program_id, title, pic_profile_id, due_date, progress_pct, status, hc_activity_updates(validation_status))"
+        )
         .eq("planning_year_id", activeYear.id)
         .order("created_at", { ascending: true }),
       supabase
@@ -535,9 +505,12 @@ export async function getHcDashboardData(
         .eq("planning_year_id", activeYear.id),
     ]);
 
-  const objectives = (objectivesRes.data ?? []) as HcObjectiveRow[];
+  const objectives = (objectivesRes.data ?? []) as Array<
+    Pick<HcObjectiveRow, "id" | "code" | "title">
+  >;
   const rawWorkstreams = (workstreamsRes.data ?? []) as HcWorkstreamRow[];
-  const rawPrograms = (programsRes.data ?? []) as HcProgramRow[];
+  const rawPrograms = (programsRes.data ??
+    []) as unknown as RawDashboardProgramWithChildren[];
   const rawActions = (actionsRes.data ?? []) as Array<
     Pick<
       HcCorrectiveActionRow,
@@ -545,88 +518,17 @@ export async function getHcDashboardData(
     >
   >;
 
-  const programIds = rawPrograms.map((p) => p.id);
-
-  const [kpisRes, activitiesRes] =
-    programIds.length > 0
-      ? await Promise.all([
-          supabase
-            .from("hc_program_kpis")
-            .select("*")
-            .in("program_id", programIds),
-          supabase
-            .from("hc_activities")
-            .select("*")
-            .in("program_id", programIds)
-            .order("due_date", { ascending: true }),
-        ])
-      : [{ data: [] }, { data: [] }];
-
-  const rawKpis = (kpisRes.data ?? []) as HcProgramKpiRow[];
-  const rawActivities = (activitiesRes.data ?? []) as HcActivityRow[];
-  const kpiIds = rawKpis.map((k) => k.id);
-  const activityIds = rawActivities.map((a) => a.id);
-
-  const picIds = Array.from(
-    new Set(
-      rawActivities
-        .map((a) => a.pic_profile_id)
-        .filter((id): id is string => Boolean(id))
-    )
-  );
-
-  const [monthlyEntriesRes, pendingUpdatesRes, profilesRes] = await Promise.all(
-    [
-      kpiIds.length > 0
-        ? supabase
-            .from("hc_kpi_monthly_entries")
-            .select("*")
-            .in("kpi_id", kpiIds)
-        : Promise.resolve({ data: [] }),
-      activityIds.length > 0
-        ? supabase
-            .from("hc_activity_updates")
-            .select("id", { count: "exact", head: true })
-            .in("activity_id", activityIds)
-            .eq("validation_status", "pending")
-        : Promise.resolve({ count: 0 }),
-      picIds.length > 0
-        ? supabase.from("profiles").select("id, full_name").in("id", picIds)
-        : Promise.resolve({ data: [] }),
-    ]
-  );
-
-  const rawMonthlyEntries = (monthlyEntriesRes.data ??
-    []) as HcKpiMonthlyEntryRow[];
-  const pendingValidationsCount = pendingUpdatesRes.count ?? 0;
-
-  const profileNameMap = new Map<string, string>();
-  for (const p of profilesRes.data ?? []) {
-    profileNameMap.set(p.id, p.full_name);
-  }
-
-  const objectiveMap = new Map<string, HcObjectiveRow>();
+  const objectiveMap = new Map<
+    string,
+    Pick<HcObjectiveRow, "id" | "code" | "title">
+  >();
   for (const obj of objectives) objectiveMap.set(obj.id, obj);
 
   const workstreamMap = new Map<string, HcWorkstreamRow>();
   for (const ws of rawWorkstreams) workstreamMap.set(ws.id, ws);
 
-  const programMap = new Map<string, HcProgramRow>();
+  const programMap = new Map<string, RawDashboardProgramWithChildren>();
   for (const prog of rawPrograms) programMap.set(prog.id, prog);
-
-  const entriesByKpi = new Map<string, HcKpiMonthlyEntryRow[]>();
-  for (const entry of rawMonthlyEntries) {
-    const normalized: HcKpiMonthlyEntryRow = {
-      ...entry,
-      month: toNumber(entry.month),
-      target_value: toNumber(entry.target_value),
-      actual_value: toNumber(entry.actual_value),
-      achievement_pct: toNumber(entry.achievement_pct),
-    };
-    const list = entriesByKpi.get(entry.kpi_id) ?? [];
-    list.push(normalized);
-    entriesByKpi.set(entry.kpi_id, list);
-  }
 
   const referenceMonth = getReferenceReviewMonth(activeYear.year);
   const thresholds: KpiThresholds = {
@@ -634,7 +536,6 @@ export async function getHcDashboardData(
     atRiskMinPct: activeYear.at_risk_min_pct,
   };
 
-  // Evaluate every KPI at referenceMonth using the pure kpi-status engine
   const evaluatedStatuses: HcPerformanceStatus[] = [];
   const kpiStatusesByWorkstream = new Map<string, HcPerformanceStatus[]>();
   const riskKpis: HcDashboardRiskKpiItem[] = [];
@@ -643,74 +544,110 @@ export async function getHcDashboardData(
     { atRisk: number; critical: number }
   >();
 
-  for (const rawKpi of rawKpis) {
-    const prog = programMap.get(rawKpi.program_id);
-    if (!prog) continue;
+  let pendingValidationsCount = 0;
+  const allNonCompletedActivities: Array<
+    Pick<
+      HcActivityRow,
+      | "id"
+      | "program_id"
+      | "title"
+      | "pic_profile_id"
+      | "due_date"
+      | "progress_pct"
+      | "status"
+    >
+  > = [];
+
+  for (const prog of rawPrograms) {
     const ws = workstreamMap.get(prog.workstream_id);
 
-    const kpiItem: HcReviewKpiItem = {
-      ...rawKpi,
-      target_value: toNumber(rawKpi.target_value),
-      actual_value: toNumber(rawKpi.actual_value),
-      achievement_pct: toNumber(rawKpi.achievement_pct),
-      programTitle: prog.title,
-      programCode: prog.code,
-      workstreamId: prog.workstream_id,
-      workstreamName: ws?.name ?? "Workstream",
-      workstreamCode: ws?.code ?? null,
-      monthlyEntries: entriesByKpi.get(rawKpi.id) ?? [],
-    };
+    for (const rawKpi of prog.hc_program_kpis ?? []) {
+      const { hc_kpi_monthly_entries, ...kpi } = rawKpi;
+      const monthlyEntries: HcKpiMonthlyEntryRow[] = (
+        hc_kpi_monthly_entries ?? []
+      ).map((entry) => ({
+        ...entry,
+        month: toNumber(entry.month),
+        target_value: toNumber(entry.target_value),
+        actual_value: toNumber(entry.actual_value),
+        achievement_pct: toNumber(entry.achievement_pct),
+      }));
 
-    const { targetValue, actualValue } = resolveKpiValuesForMonth(
-      kpiItem,
-      referenceMonth
-    );
-
-    const evaluation = evaluateKpiForMonth({
-      trackingFrequency: kpiItem.tracking_frequency,
-      month: referenceMonth,
-      targetValue,
-      actualValue,
-      thresholds,
-    });
-
-    evaluatedStatuses.push(evaluation.status);
-
-    const wsList = kpiStatusesByWorkstream.get(prog.workstream_id) ?? [];
-    wsList.push(evaluation.status);
-    kpiStatusesByWorkstream.set(prog.workstream_id, wsList);
-
-    if (evaluation.status === "at_risk" || evaluation.status === "critical") {
-      riskKpis.push({
-        kpiId: kpiItem.id,
-        kpiName: kpiItem.name,
-        unit: kpiItem.unit,
-        trackingFrequency: kpiItem.tracking_frequency,
-        programId: prog.id,
-        programCode: prog.code,
+      const kpiItem: HcReviewKpiItem = {
+        ...kpi,
+        target_value: toNumber(kpi.target_value),
+        actual_value: toNumber(kpi.actual_value),
+        achievement_pct: toNumber(kpi.achievement_pct),
         programTitle: prog.title,
+        programCode: prog.code,
+        workstreamId: prog.workstream_id,
         workstreamName: ws?.name ?? "Workstream",
+        workstreamCode: ws?.code ?? null,
+        monthlyEntries,
+      };
+
+      const { targetValue, actualValue } = resolveKpiValuesForMonth(
+        kpiItem,
+        referenceMonth
+      );
+
+      const evaluation = evaluateKpiForMonth({
+        trackingFrequency: kpiItem.tracking_frequency,
+        month: referenceMonth,
         targetValue,
-        proRataTargetValue:
-          evaluation.trackingFrequency === "annual"
-            ? evaluation.proRataTargetValue
-            : null,
         actualValue,
-        achievementPct: evaluation.achievementPct,
-        annualAchievementPct:
-          evaluation.trackingFrequency === "annual"
-            ? evaluation.annualAchievementPct
-            : null,
-        status: evaluation.status,
+        thresholds,
       });
 
-      const current = riskProgramCounts.get(prog.id) ?? {
-        atRisk: 0,
-        critical: 0,
-      };
-      if (evaluation.status === "critical") current.critical += 1;
-      else current.atRisk += 1;
-      riskProgramCounts.set(prog.id, current);
+      evaluatedStatuses.push(evaluation.status);
+
+      const wsList = kpiStatusesByWorkstream.get(prog.workstream_id) ?? [];
+      wsList.push(evaluation.status);
+      kpiStatusesByWorkstream.set(prog.workstream_id, wsList);
+
+      if (evaluation.status === "at_risk" || evaluation.status === "critical") {
+        riskKpis.push({
+          kpiId: kpiItem.id,
+          kpiName: kpiItem.name,
+          unit: kpiItem.unit,
+          trackingFrequency: kpiItem.tracking_frequency,
+          programId: prog.id,
+          programCode: prog.code,
+          programTitle: prog.title,
+          workstreamName: ws?.name ?? "Workstream",
+          targetValue,
+          proRataTargetValue:
+            evaluation.trackingFrequency === "annual"
+              ? evaluation.proRataTargetValue
+              : null,
+          actualValue,
+          achievementPct: evaluation.achievementPct,
+          annualAchievementPct:
+            evaluation.trackingFrequency === "annual"
+              ? evaluation.annualAchievementPct
+              : null,
+          status: evaluation.status,
+        });
+
+        const current = riskProgramCounts.get(prog.id) ?? {
+          atRisk: 0,
+          critical: 0,
+        };
+        if (evaluation.status === "critical") current.critical += 1;
+        else current.atRisk += 1;
+        riskProgramCounts.set(prog.id, current);
+      }
+    }
+
+    for (const act of prog.hc_activities ?? []) {
+      for (const upd of act.hc_activity_updates ?? []) {
+        if (upd.validation_status === "pending") {
+          pendingValidationsCount += 1;
+        }
+      }
+      if (act.status !== "completed") {
+        allNonCompletedActivities.push(act);
+      }
     }
   }
 
@@ -744,7 +681,11 @@ export async function getHcDashboardData(
       if (a.worstStatus !== b.worstStatus) {
         return a.worstStatus === "critical" ? -1 : 1;
       }
-      return b.criticalKpiCount + b.atRiskKpiCount - (a.criticalKpiCount + a.atRiskKpiCount);
+      return (
+        b.criticalKpiCount +
+        b.atRiskKpiCount -
+        (a.criticalKpiCount + a.atRiskKpiCount)
+      );
     });
 
   // Program & Budget summaries
@@ -783,11 +724,21 @@ export async function getHcDashboardData(
     isCorrectiveActionOverdue(a.deadline, a.status, todayIso)
   ).length;
 
+  const programsByWorkstream = new Map<
+    string,
+    RawDashboardProgramWithChildren[]
+  >();
+  for (const prog of rawPrograms) {
+    const list = programsByWorkstream.get(prog.workstream_id) ?? [];
+    list.push(prog);
+    programsByWorkstream.set(prog.workstream_id, list);
+  }
+
   // Workstream breakdown
   const workstreamBreakdown: HcDashboardWorkstreamRow[] = rawWorkstreams.map(
     (ws) => {
       const obj = ws.objective_id ? objectiveMap.get(ws.objective_id) : null;
-      const wsPrograms = rawPrograms.filter((p) => p.workstream_id === ws.id);
+      const wsPrograms = programsByWorkstream.get(ws.id) ?? [];
       const wsPlan = round2(
         wsPrograms.reduce((sum, p) => sum + toNumber(p.budget_plan_total), 0)
       );
@@ -832,33 +783,33 @@ export async function getHcDashboardData(
 
   // Upcoming / overdue activities (not completed)
   const todayMidnight = new Date(`${todayIso}T00:00:00Z`).getTime();
-  const nonCompletedActivities: HcDashboardUpcomingActivity[] = rawActivities
-    .filter((act) => act.status !== "completed")
-    .map((act) => {
-      const prog = programMap.get(act.program_id);
-      const ws = prog ? workstreamMap.get(prog.workstream_id) : null;
-      const dueMidnight = new Date(`${act.due_date}T00:00:00Z`).getTime();
-      const daysUntilDue = Number.isFinite(dueMidnight)
-        ? Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24))
-        : 999;
-      return {
-        id: act.id,
-        title: act.title,
-        programId: act.program_id,
-        programCode: prog?.code ?? null,
-        programTitle: prog?.title ?? "Program HC",
-        workstreamName: ws?.name ?? "Workstream",
-        picName: act.pic_profile_id
-          ? (profileNameMap.get(act.pic_profile_id) ?? null)
-          : null,
-        dueDate: act.due_date,
-        progressPct: toNumber(act.progress_pct),
-        status: act.status,
-        daysUntilDue,
-        isOverdue: daysUntilDue < 0,
-      };
-    })
-    .sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+  const nonCompletedActivities: HcDashboardUpcomingActivity[] =
+    allNonCompletedActivities
+      .map((act) => {
+        const prog = programMap.get(act.program_id);
+        const ws = prog ? workstreamMap.get(prog.workstream_id) : null;
+        const dueMidnight = new Date(`${act.due_date}T00:00:00Z`).getTime();
+        const daysUntilDue = Number.isFinite(dueMidnight)
+          ? Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24))
+          : 999;
+        return {
+          id: act.id,
+          title: act.title,
+          programId: act.program_id,
+          programCode: prog?.code ?? null,
+          programTitle: prog?.title ?? "Program HC",
+          workstreamName: ws?.name ?? "Workstream",
+          picName: act.pic_profile_id
+            ? (profileNameMap.get(act.pic_profile_id) ?? null)
+            : null,
+          dueDate: act.due_date,
+          progressPct: toNumber(act.progress_pct),
+          status: act.status,
+          daysUntilDue,
+          isOverdue: daysUntilDue < 0,
+        };
+      })
+      .sort((a, b) => a.daysUntilDue - b.daysUntilDue);
 
   const within14Days = nonCompletedActivities.filter(
     (a) => a.daysUntilDue <= 14
