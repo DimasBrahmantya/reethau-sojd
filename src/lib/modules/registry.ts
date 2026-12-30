@@ -264,8 +264,8 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
             },
             {
               href: "/hc/settings",
-              label: "Pengaturan & Threshold",
-              shortLabel: "Pengaturan",
+              label: "Threshold KPI",
+              shortLabel: "Threshold KPI",
               icon: Settings,
               implemented: true,
             },

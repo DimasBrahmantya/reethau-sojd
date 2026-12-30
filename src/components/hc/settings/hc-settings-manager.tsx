@@ -119,7 +119,7 @@ export function HcSettingsManager({ data }: HcSettingsManagerProps) {
   return (
     <div className="flex flex-1 flex-col">
       <PageTopbar
-        title="Pengaturan & Threshold KPI"
+        title="Threshold KPI"
         subtitle="Konfigurasi batas klasifikasi status kinerja KPI (On Track, At Risk, Critical) per tahun perencanaan"
         actions={
           <div className="flex flex-wrap items-center gap-2">
