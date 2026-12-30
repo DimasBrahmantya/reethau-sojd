@@ -236,8 +236,7 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
           label: "Aktivitas & Bukti",
           shortLabel: "Aktivitas",
           icon: ListChecks,
-          implemented: false,
-          comingSoonLabel: "Fase 3",
+          implemented: true,
         },
       ];
 
@@ -247,8 +246,7 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
           label: "Validasi Progres",
           shortLabel: "Validasi",
           icon: CheckSquare,
-          implemented: false,
-          comingSoonLabel: "Fase 3",
+          implemented: true,
         });
       }
 
