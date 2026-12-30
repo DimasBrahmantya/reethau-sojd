@@ -37,9 +37,11 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId =
+    typeof claimsData?.claims?.sub === "string"
+      ? claimsData.claims.sub
+      : null;
 
   // Never issue HTTP 307 redirects on Next.js Server Action POST requests;
   // Server Actions handle auth & redirects internally via Next.js Flight headers.
@@ -52,13 +54,13 @@ export async function updateSession(request: NextRequest) {
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );
 
-  if (!user && !isPublicPath && !pathname.startsWith("/api/")) {
+  if (!userId && !isPublicPath && !pathname.startsWith("/api/")) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname === "/login") {
+  if (userId && pathname === "/login") {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     return NextResponse.redirect(homeUrl);
@@ -71,11 +73,11 @@ export async function updateSession(request: NextRequest) {
   const isAdminPath = ADMIN_ONLY_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );
-  if (user && (isSuperadminPath || isAdminPath)) {
+  if (userId && (isSuperadminPath || isAdminPath)) {
     const { data: profile } = await supabase
       .from("profiles")
       .select("role")
-      .eq("id", user.id)
+      .eq("id", userId)
       .single();
 
     const allowed = isSuperadminPath

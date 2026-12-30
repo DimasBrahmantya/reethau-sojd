@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { canApproveSoJd, isAdminRole, isSuperadmin } from "@/lib/auth/roles";
 import type { AuthenticatedUser } from "@/types/domain";
@@ -16,24 +17,27 @@ export class AuthError extends Error {
 }
 
 /**
- * Verifies the active Supabase session and loads the user's profile and role.
+ * Verifies the active Supabase session (locally via JWKS when asymmetric JWTs are
+ * enabled, falling back to Auth API otherwise) and loads the user's profile and role.
+ * Deduplicated per server request via React.cache() so layout + page don't double-query.
  * Throws AuthError(401) if unauthenticated or profile is missing.
  */
-export async function requireSession(): Promise<AuthenticatedUser> {
+export const requireSession = cache(async (): Promise<AuthenticatedUser> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { data: claimsData, error: authError } =
+    await supabase.auth.getClaims();
 
-  if (authError || !user) {
+  const claims = claimsData?.claims;
+  const userId = typeof claims?.sub === "string" ? claims.sub : null;
+
+  if (authError || !userId) {
     throw new AuthError("Sesi tidak valid. Silakan masuk kembali.", 401);
   }
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id, full_name, role")
-    .eq("id", user.id)
+    .eq("id", userId)
     .single();
 
   if (profileError || !profile) {
@@ -42,11 +46,11 @@ export async function requireSession(): Promise<AuthenticatedUser> {
 
   return {
     id: profile.id,
-    email: user.email ?? "",
+    email: typeof claims?.email === "string" ? claims.email : "",
     fullName: profile.full_name,
     role: profile.role as UserRole,
   };
-}
+});
 
 /**
  * Verifies that the authenticated user has an admin-level role ('superadmin' or 'admin_od').

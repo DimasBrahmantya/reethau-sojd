@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, Palette } from "lucide-react";
 import { updateCompanySettingsAction } from "@/actions/company-settings";
 import { Button } from "@/components/ui/button";
@@ -31,7 +30,6 @@ export function BrandingSettingsDialog({
   branding,
   onSaved,
 }: BrandingSettingsDialogProps) {
-  const router = useRouter();
   const [companyName, setCompanyName] = useState(branding.companyName);
   const [address, setAddress] = useState(branding.address);
   const [primaryColor, setPrimaryColor] = useState(branding.primaryColor);
@@ -76,7 +74,6 @@ export function BrandingSettingsDialog({
 
       onOpenChange(false);
       onSaved(res.message ?? "Konfigurasi branding berhasil disimpan.");
-      router.refresh();
     });
   }
 

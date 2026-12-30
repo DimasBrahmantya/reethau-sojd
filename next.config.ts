@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/export": ["./public/branding/**/*", "./public/fonts/**/*"],
   },
+  experimental: {
+    optimizePackageImports: ["radix-ui", "@xyflow/react"],
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+  },
   images: {
     remotePatterns: [
       {

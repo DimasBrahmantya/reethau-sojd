@@ -187,7 +187,20 @@ export async function updatePositionAction(
       };
     }
 
-    if (await wouldCreateCycle(parsed.data.id, parsed.data.parentPositionId)) {
+    const supabase = await createClient();
+
+    // Run cycle check and duplicate check in parallel to save a DB round-trip
+    const [hasCycle, sameDeptRes] = await Promise.all([
+      wouldCreateCycle(parsed.data.id, parsed.data.parentPositionId),
+      supabase
+        .from("positions")
+        .select("id, name")
+        .eq("department_id", parsed.data.departmentId)
+        .neq("id", parsed.data.id)
+        .ilike("name", parsed.data.name),
+    ]);
+
+    if (hasCycle) {
       return {
         success: false,
         error:
@@ -198,17 +211,7 @@ export async function updatePositionAction(
       };
     }
 
-    const supabase = await createClient();
-
-    // Duplicate check within department excluding self
-    const { data: sameDeptPositions } = await supabase
-      .from("positions")
-      .select("id, name")
-      .eq("department_id", parsed.data.departmentId)
-      .neq("id", parsed.data.id)
-      .ilike("name", parsed.data.name);
-
-    const isDuplicate = (sameDeptPositions ?? []).some(
+    const isDuplicate = (sameDeptRes.data ?? []).some(
       (p) => p.name.trim().toLowerCase() === parsed.data.name.toLowerCase()
     );
     if (isDuplicate) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -84,6 +84,7 @@ function getInitials(name: string): string {
 
 export function DashboardShell({ user, children }: DashboardShellProps) {
   const pathname = usePathname();
+  const [hoveredHref, setHoveredHref] = useState<string | null>(null);
   const isAdmin = isAdminRole(user.role);
   const canApprove = canApproveSoJd(user.role);
   const showUserManagement = canManageUsers(user.role);
@@ -161,6 +162,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       <Link
         key={item.href}
         href={item.href}
+        prefetch={hoveredHref === item.href ? true : undefined}
+        onMouseEnter={() => setHoveredHref(item.href)}
+        onFocus={() => setHoveredHref(item.href)}
         title={collapsed ? item.label : undefined}
         aria-label={collapsed ? item.label : undefined}
         className={cn(
@@ -197,6 +201,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       <Link
         key={item.href}
         href={item.href}
+        prefetch={hoveredHref === item.href ? true : undefined}
+        onMouseEnter={() => setHoveredHref(item.href)}
+        onFocus={() => setHoveredHref(item.href)}
         className={cn(
           "rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors",
           isActive

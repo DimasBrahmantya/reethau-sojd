@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   Ban,
   CheckCircle2,
@@ -92,7 +91,6 @@ export function ApprovalsManager({
   canApprove,
   canSubmit,
 }: ApprovalsManagerProps) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   const [statusFilter, setStatusFilter] = useState<"all" | ChangeRequestStatus>("all");
@@ -187,7 +185,6 @@ export function ApprovalsManager({
         });
         setCreateOpen(false);
         resetCreateForm();
-        router.refresh();
       } else {
         setFeedback({
           type: "error",
@@ -219,7 +216,6 @@ export function ApprovalsManager({
         if (detailTarget?.id === reviewTarget.item.id) {
           setDetailTarget(null);
         }
-        router.refresh();
       } else {
         setFeedback({
           type: "error",
@@ -241,7 +237,6 @@ export function ApprovalsManager({
         if (detailTarget?.id === item.id) {
           setDetailTarget(null);
         }
-        router.refresh();
       } else {
         setFeedback({
           type: "error",

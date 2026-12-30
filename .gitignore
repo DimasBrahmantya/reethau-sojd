@@ -7,6 +7,17 @@
 node_modules/
 .next/
 out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Testing, logs & OS artifacts
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+
+# Supabase CLI cache
+supabase/.temp/
 
 # Local docs, audit, MCP config, backups, Vercel & FigCraft prototype
 docs/

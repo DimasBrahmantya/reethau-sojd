@@ -397,7 +397,6 @@ function OrgChartCanvas({
           "Urutan Jabatan Disinkronkan",
           res.message ?? "Urutan jabatan berhasil ditukar."
         );
-        router.refresh();
       } else {
         showToast(
           "error",
@@ -424,7 +423,6 @@ function OrgChartCanvas({
           "Hierarki Disinkronkan",
           res.message ?? "Relasi atasan jabatan berhasil diperbarui."
         );
-        router.refresh();
       } else {
         showToast(
           "error",
