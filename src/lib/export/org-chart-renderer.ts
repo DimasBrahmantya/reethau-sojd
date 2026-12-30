@@ -30,7 +30,7 @@ function getBundledFontFiles(): string[] {
   ];
   cachedFontFiles = candidates
     .map((file) => path.join(fontDir, file))
-    .filter((filePath) => fs.existsSync(filePath));
+    .filter((filePath) => fs.existsSync(/* turbopackIgnore: true */ filePath));
   return cachedFontFiles;
 }
 
