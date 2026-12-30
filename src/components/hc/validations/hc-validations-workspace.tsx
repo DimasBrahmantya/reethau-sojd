@@ -42,7 +42,11 @@ import {
   VALIDATION_STATUS_CLASSES,
   VALIDATION_STATUS_LABELS,
 } from "@/lib/hc/activity-rules";
-import { formatIdr } from "@/lib/hc/planning-rules";
+import {
+  formatIdr,
+  KPI_FREQUENCY_LABELS,
+  MONTH_FULL_LABELS_ID,
+} from "@/lib/hc/planning-rules";
 import type {
   HcEvidenceItem,
   HcValidationQueueItem,
@@ -89,6 +93,12 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
   const [decisionNote, setDecisionNote] = useState<string>("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
+  const [kpiUpdateMonth, setKpiUpdateMonth] = useState<number>(
+    new Date().getMonth() + 1
+  );
+  const [kpiActualInputs, setKpiActualInputs] = useState<
+    Record<string, { enabled: boolean; value: string }>
+  >({});
 
   const [previewEvidence, setPreviewEvidence] = useState<HcEvidenceItem | null>(
     null
@@ -180,6 +190,21 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
     setDecisionTarget({ item, decision });
     setDecisionNote("");
     setDecisionError(null);
+    const dueMonth = Number.parseInt(item.activity.due_date.slice(5, 7), 10);
+    setKpiUpdateMonth(
+      Number.isInteger(dueMonth) && dueMonth >= 1 && dueMonth <= 12
+        ? dueMonth
+        : new Date().getMonth() + 1
+    );
+    const initialKpiInputs: Record<string, { enabled: boolean; value: string }> =
+      {};
+    for (const kpi of item.programKpis) {
+      initialKpiInputs[kpi.id] = {
+        enabled: false,
+        value: String(kpi.actual_value),
+      };
+    }
+    setKpiActualInputs(initialKpiInputs);
   }
 
   function closeDecisionDialog() {
@@ -207,10 +232,23 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
     setIsSubmittingDecision(true);
 
     try {
+      const kpiUpdates =
+        decisionTarget.decision === "approved"
+          ? Object.entries(kpiActualInputs)
+              .filter(([, cfg]) => cfg.enabled)
+              .map(([kpiId, cfg]) => ({
+                kpiId,
+                month: kpiUpdateMonth,
+                actualValue: Number(cfg.value) || 0,
+              }))
+          : [];
+
       const res = await validateActivityUpdateAction({
         updateId: decisionTarget.item.update.id,
         decision: decisionTarget.decision,
         validationNote: decisionNote.trim() || null,
+        planningYearId: activeYear?.id,
+        kpiUpdates: kpiUpdates.length > 0 ? kpiUpdates : undefined,
       });
 
       if (!res.success) {
@@ -706,16 +744,110 @@ export function HcValidationsWorkspace({ data }: HcValidationsWorkspaceProps) {
           {decisionTarget && (
             <form onSubmit={handleConfirmDecision} className="space-y-4">
               {decisionTarget.decision === "approved" ? (
-                <div className="rounded-lg border border-brand-muted bg-brand-soft p-3 text-xs text-brand-text">
-                  Menyetujui kiriman ini akan memperbarui status aktivitas
-                  menjadi{" "}
-                  <strong>
-                    {decisionTarget.item.update.reported_progress_pct >= 100
-                      ? "Selesai (100%)"
-                      : `Berjalan (${decisionTarget.item.update.reported_progress_pct}%)`}
-                  </strong>{" "}
-                  serta menghitung ulang progres program dan total realisasi
-                  anggaran program secara atomik.
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-brand-muted bg-brand-soft p-3 text-xs text-brand-text">
+                    Menyetujui kiriman ini akan memperbarui status aktivitas
+                    menjadi{" "}
+                    <strong>
+                      {decisionTarget.item.update.reported_progress_pct >= 100
+                        ? "Selesai (100%)"
+                        : `Berjalan (${decisionTarget.item.update.reported_progress_pct}%)`}
+                    </strong>{" "}
+                    serta menghitung ulang progres program dan total realisasi
+                    anggaran program secara atomik.
+                  </div>
+
+                  {decisionTarget.item.programKpis.length > 0 && (
+                    <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-foreground">
+                          Update Realisasi KPI Program (Opsional)
+                        </p>
+                        <select
+                          aria-label="Bulan Realisasi KPI"
+                          value={kpiUpdateMonth}
+                          onChange={(e) =>
+                            setKpiUpdateMonth(Number(e.target.value))
+                          }
+                          className="h-7 rounded border border-input bg-background px-2 text-xs"
+                        >
+                          {MONTH_FULL_LABELS_ID.map((mLabel, idx) => (
+                            <option key={mLabel} value={idx + 1}>
+                              {mLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Centang KPI yang realisasinya ikut berubah dari aktivitas
+                        ini agar langsung tersinkronisasi ke Monthly Review &
+                        Dashboard HC.
+                      </p>
+                      <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                        {decisionTarget.item.programKpis.map((kpi) => {
+                          const state = kpiActualInputs[kpi.id] ?? {
+                            enabled: false,
+                            value: String(kpi.actual_value),
+                          };
+                          return (
+                            <div
+                              key={kpi.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-xs"
+                            >
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={state.enabled}
+                                  onChange={(e) =>
+                                    setKpiActualInputs((prev) => ({
+                                      ...prev,
+                                      [kpi.id]: {
+                                        ...state,
+                                        enabled: e.target.checked,
+                                      },
+                                    }))
+                                  }
+                                  className="h-3.5 w-3.5 accent-primary"
+                                />
+                                <span>
+                                  <span className="font-medium text-foreground">
+                                    {kpi.name}
+                                  </span>{" "}
+                                  <span className="text-[11px] text-muted-foreground">
+                                    ({KPI_FREQUENCY_LABELS[kpi.tracking_frequency]}{" "}
+                                    · Target {kpi.target_value} {kpi.unit})
+                                  </span>
+                                </span>
+                              </label>
+                              {state.enabled && (
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    type="number"
+                                    step="any"
+                                    min={0}
+                                    value={state.value}
+                                    onChange={(e) =>
+                                      setKpiActualInputs((prev) => ({
+                                        ...prev,
+                                        [kpi.id]: {
+                                          ...state,
+                                          value: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    className="h-7 w-24 text-xs"
+                                  />
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {kpi.unit}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger-title">

@@ -24,6 +24,15 @@ export type SubmitActivityProgressInput = z.infer<
   typeof submitActivityProgressSchema
 >;
 
+export const validationKpiUpdateItemSchema = z.object({
+  kpiId: uuidSchema,
+  month: z.coerce.number().int().min(1).max(12),
+  actualValue: z.coerce
+    .number()
+    .finite("Nilai realisasi KPI tidak valid.")
+    .min(0, "Nilai realisasi KPI tidak boleh negatif."),
+});
+
 export const validateActivityUpdateSchema = z
   .object({
     updateId: uuidSchema,
@@ -36,6 +45,8 @@ export const validateActivityUpdateSchema = z
       .max(2000, "Catatan validasi maksimal 2.000 karakter.")
       .optional()
       .transform((v) => (v && v.length > 0 ? v : null)),
+    planningYearId: uuidSchema.optional(),
+    kpiUpdates: z.array(validationKpiUpdateItemSchema).max(20).optional(),
   })
   .superRefine((data, ctx) => {
     if (

@@ -8,6 +8,7 @@ import type {
   HcActivityUpdateRow,
   HcPlanningYearRow,
   HcProgramApprovalStatus,
+  HcProgramKpiRow,
   HcProgramRow,
   HcWorkstreamRow,
 } from "@/types/database";
@@ -81,6 +82,7 @@ export interface HcValidationQueueItem {
     workstreamName: string;
     workstreamCode: string | null;
   };
+  programKpis: HcProgramKpiRow[];
 }
 
 export interface HcValidationsWorkspaceData {
@@ -399,6 +401,29 @@ export async function getHcValidationsWorkspaceData(
   const activityMap = new Map<string, HcActivityRow>();
   for (const a of rawActivities) activityMap.set(a.id, a);
 
+  const programIds = rawPrograms.map((p) => p.id);
+  const supabase = await createClient();
+  const kpisRes =
+    programIds.length > 0
+      ? await supabase
+          .from("hc_program_kpis")
+          .select("*")
+          .in("program_id", programIds)
+          .order("created_at", { ascending: true })
+      : { data: [] };
+
+  const kpisByProgram = new Map<string, HcProgramKpiRow[]>();
+  for (const rawKpi of (kpisRes.data ?? []) as HcProgramKpiRow[]) {
+    const list = kpisByProgram.get(rawKpi.program_id) ?? [];
+    list.push({
+      ...rawKpi,
+      target_value: toNumber(rawKpi.target_value),
+      actual_value: toNumber(rawKpi.actual_value),
+      achievement_pct: toNumber(rawKpi.achievement_pct),
+    });
+    kpisByProgram.set(rawKpi.program_id, list);
+  }
+
   const evidencesByUpdate = new Map<string, HcEvidenceItem[]>();
   for (const ev of rawEvidences) {
     if (!ev.activity_update_id) continue;
@@ -460,6 +485,7 @@ export async function getHcValidationsWorkspaceData(
         workstreamName: ws?.name ?? "Workstream",
         workstreamCode: ws?.code ?? null,
       },
+      programKpis: kpisByProgram.get(prog.id) ?? [],
     };
 
     if (rawUpd.validation_status === "pending") {

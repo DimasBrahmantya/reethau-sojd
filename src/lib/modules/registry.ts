@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import {
   Briefcase,
   Building2,
+  CalendarDays,
   CalendarRange,
   CheckSquare,
   ClipboardCheck,
@@ -227,8 +228,15 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
         {
           href: "/hc/planning",
           label: "Annual Planning",
-          shortLabel: "Planning",
+          shortLabel: "Annual",
           icon: CalendarRange,
+          implemented: true,
+        },
+        {
+          href: "/hc/monthly-planning",
+          label: "Monthly Planning",
+          shortLabel: "Monthly",
+          icon: CalendarDays,
           implemented: true,
         },
         {

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { upsertKpiMonthlyActualAction } from "@/actions/hc-reviews";
 import {
   AuthError,
   requireHcMember,
@@ -24,6 +25,7 @@ function revalidateHcExecutionPaths() {
   revalidatePath("/hc/activities");
   revalidatePath("/hc/validations");
   revalidatePath("/hc/planning");
+  revalidatePath("/hc/reviews");
 }
 
 /**
@@ -212,12 +214,37 @@ export async function validateActivityUpdateAction(
       };
     }
 
+    // Optional inline KPI Realization update when approving (per Flowchart 3:
+    // Update Activity Status -> Recalculate Program Progress -> Update KPI Realization -> Update Budget Actual)
+    let updatedKpiCount = 0;
+    if (
+      parsed.data.decision === "approved" &&
+      parsed.data.planningYearId &&
+      parsed.data.kpiUpdates &&
+      parsed.data.kpiUpdates.length > 0
+    ) {
+      for (const kpiUpd of parsed.data.kpiUpdates) {
+        const kpiRes = await upsertKpiMonthlyActualAction({
+          planningYearId: parsed.data.planningYearId,
+          kpiId: kpiUpd.kpiId,
+          month: kpiUpd.month,
+          actualValue: kpiUpd.actualValue,
+          notes: "Diperbarui langsung saat validasi progres aktivitas.",
+        });
+        if (kpiRes.success) {
+          updatedKpiCount += 1;
+        }
+      }
+    }
+
     revalidateHcExecutionPaths();
     return {
       success: true,
       message:
         parsed.data.decision === "approved"
-          ? "Progres aktivitas disetujui. Progres dan realisasi anggaran program telah dihitung ulang."
+          ? updatedKpiCount > 0
+            ? `Progres aktivitas disetujui, progres & anggaran program dihitung ulang, dan ${updatedKpiCount} realisasi KPI berhasil diperbarui.`
+            : "Progres aktivitas disetujui. Progres dan realisasi anggaran program telah dihitung ulang."
           : "Progres aktivitas dikembalikan ke PIC untuk koreksi.",
       data: {
         id: parsed.data.updateId,

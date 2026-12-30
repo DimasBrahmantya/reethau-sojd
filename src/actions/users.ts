@@ -32,6 +32,25 @@ async function countSuperadmins(): Promise<number> {
   return count ?? 0;
 }
 
+async function hasOtherActiveHcHead(
+  excludeProfileId?: string
+): Promise<boolean> {
+  const adminClient = createAdminClient();
+  let query = adminClient
+    .from("hc_members")
+    .select("profile_id")
+    .eq("hc_role", "hc_head")
+    .eq("is_active", true)
+    .limit(1);
+
+  if (excludeProfileId) {
+    query = query.neq("profile_id", excludeProfileId);
+  }
+
+  const { data } = await query.maybeSingle();
+  return Boolean(data);
+}
+
 export async function createUserAction(
   input: CreateUserInput
 ): Promise<ActionResult<{ id: string }>> {
@@ -44,6 +63,14 @@ export async function createUserAction(
         success: false,
         error: "Data akun tidak valid. Periksa kembali semua kolom.",
         fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
+    if (parsed.data.hcRole === "hc_head" && (await hasOtherActiveHcHead())) {
+      return {
+        success: false,
+        error:
+          "Head of Human Capital (HC Head) hanya boleh dijabat oleh 1 akun aktif. Ubah atau cabut role HC Head sebelumnya terlebih dahulu.",
       };
     }
 
@@ -236,6 +263,17 @@ export async function updateUserHcRoleAction(
         };
       }
     } else {
+      if (
+        parsed.data.hcRole === "hc_head" &&
+        (await hasOtherActiveHcHead(parsed.data.userId))
+      ) {
+        return {
+          success: false,
+          error:
+            "Head of Human Capital (HC Head) hanya boleh dijabat oleh 1 akun aktif. Ubah atau cabut role HC Head sebelumnya terlebih dahulu.",
+        };
+      }
+
       const { error: upsertError } = await adminClient
         .from("hc_members")
         .upsert(

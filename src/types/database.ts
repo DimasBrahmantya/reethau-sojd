@@ -340,6 +340,12 @@ export type HcProgramApprovalStatus =
   | "revision_required"
   | "approved_locked";
 
+export type HcMonthlyPlanStatus =
+  | "draft"
+  | "submitted"
+  | "revision_required"
+  | "published";
+
 export type HcKpiFrequency = "monthly" | "annual";
 
 export type HcPerformanceStatus = "on_track" | "at_risk" | "critical";
@@ -469,6 +475,7 @@ export interface HcKpiMonthlyEntryRow {
 export interface HcActivityRow {
   id: string;
   program_id: string;
+  monthly_plan_id?: string | null;
   title: string;
   description: string | null;
   pic_profile_id: string | null;
@@ -511,6 +518,38 @@ export interface HcActivityEvidenceRow {
   storage_path: string;
   uploaded_by: string;
   created_at: string;
+}
+
+export interface HcMonthlyPlanRow {
+  id: string;
+  planning_year_id: string;
+  month: number;
+  title: string;
+  previous_month_notes: string | null;
+  monthly_priorities: string[];
+  kpi_budget_confirmed: boolean;
+  kpi_budget_notes: string | null;
+  status: HcMonthlyPlanStatus;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  published_by: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface HcMonthlyPlanProgramRow {
+  id: string;
+  monthly_plan_id: string;
+  program_id: string;
+  milestones: string[];
+  budget_allocation: number;
+  kpi_focus_notes: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface HcMonthlyReviewRow {
