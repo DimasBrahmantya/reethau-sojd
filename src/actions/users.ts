@@ -7,10 +7,12 @@ import {
   createUserSchema,
   deleteUserSchema,
   resetUserPasswordSchema,
+  updateUserHcRoleSchema,
   updateUserRoleSchema,
   type CreateUserInput,
   type DeleteUserInput,
   type ResetUserPasswordInput,
+  type UpdateUserHcRoleInput,
   type UpdateUserRoleInput,
 } from "@/lib/validators/users";
 import { mapPostgresError } from "@/lib/utils/postgres-errors";
@@ -34,7 +36,7 @@ export async function createUserAction(
   input: CreateUserInput
 ): Promise<ActionResult<{ id: string }>> {
   try {
-    await requireSuperadmin();
+    const currentAdmin = await requireSuperadmin();
 
     const parsed = createUserSchema.safeParse(input);
     if (!parsed.success) {
@@ -82,6 +84,29 @@ export async function createUserAction(
         success: false,
         error: mapPostgresError(profileError, "Gagal menyimpan profil pengguna."),
       };
+    }
+
+    if (parsed.data.hcRole && parsed.data.hcRole !== "none") {
+      const { error: hcError } = await adminClient.from("hc_members").upsert(
+        {
+          profile_id: created.user.id,
+          hc_role: parsed.data.hcRole,
+          is_active: true,
+          created_by: currentAdmin.id,
+        },
+        { onConflict: "profile_id" }
+      );
+
+      if (hcError) {
+        await adminClient.auth.admin.deleteUser(created.user.id);
+        return {
+          success: false,
+          error: mapPostgresError(
+            hcError,
+            "Gagal menyimpan hak akses modul HC untuk pengguna baru."
+          ),
+        };
+      }
     }
 
     revalidatePath("/users");
@@ -166,6 +191,92 @@ export async function updateUserRoleAction(
       return { success: false, error: err.message };
     }
     return { success: false, error: "Terjadi kesalahan saat mengubah role." };
+  }
+}
+
+export async function updateUserHcRoleAction(
+  input: UpdateUserHcRoleInput
+): Promise<ActionResult> {
+  try {
+    const currentAdmin = await requireSuperadmin();
+
+    const parsed = updateUserHcRoleSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: "Data akses modul HC tidak valid.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
+    const adminClient = createAdminClient();
+    const { data: targetProfile, error: targetError } = await adminClient
+      .from("profiles")
+      .select("id, role")
+      .eq("id", parsed.data.userId)
+      .single();
+
+    if (targetError || !targetProfile) {
+      return { success: false, error: "Pengguna tidak ditemukan." };
+    }
+
+    if (parsed.data.hcRole === "none") {
+      const { error: deleteError } = await adminClient
+        .from("hc_members")
+        .delete()
+        .eq("profile_id", parsed.data.userId);
+
+      if (deleteError) {
+        return {
+          success: false,
+          error: mapPostgresError(
+            deleteError,
+            "Gagal mencabut akses modul HC pengguna."
+          ),
+        };
+      }
+    } else {
+      const { error: upsertError } = await adminClient
+        .from("hc_members")
+        .upsert(
+          {
+            profile_id: parsed.data.userId,
+            hc_role: parsed.data.hcRole,
+            is_active: true,
+            created_by: currentAdmin.id,
+          },
+          { onConflict: "profile_id" }
+        );
+
+      if (upsertError) {
+        return {
+          success: false,
+          error: mapPostgresError(
+            upsertError,
+            "Gagal memperbarui akses modul HC pengguna."
+          ),
+        };
+      }
+    }
+
+    revalidatePath("/users");
+    revalidatePath("/portal");
+    revalidatePath("/hc");
+    return {
+      success: true,
+      message:
+        parsed.data.hcRole === "none"
+          ? "Akses modul HC pengguna berhasil dicabut."
+          : "Akses modul HC pengguna berhasil diperbarui.",
+    };
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return { success: false, error: err.message };
+    }
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat mengubah akses modul HC.",
+    };
   }
 }
 

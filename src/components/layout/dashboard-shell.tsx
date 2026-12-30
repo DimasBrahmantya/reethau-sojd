@@ -1,31 +1,27 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Briefcase,
-  Building2,
-  ClipboardCheck,
-  Download,
-  FileText,
-  GitFork,
-  IdCard,
-  LayoutDashboard,
+  Check,
+  ChevronsUpDown,
+  LayoutGrid,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  Users,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { ReethauLogo } from "@/components/brand/reethau-logo";
-import {
-  canApproveSoJd,
-  canManageUsers,
-  getRoleLabel,
-  isAdminRole,
-} from "@/lib/auth/roles";
+import { isAdminRole } from "@/lib/auth/roles";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
+import {
+  getAccessibleModules,
+  getModuleDefinition,
+  type AppModuleDefinition,
+  type AppModuleId,
+  type ModuleNavItem,
+} from "@/lib/modules/registry";
 import { cn } from "@/lib/utils/cn";
 import type { AuthenticatedUser } from "@/types/domain";
 
@@ -64,15 +60,8 @@ function toggleSidebarCollapsed(current: boolean) {
 
 interface DashboardShellProps {
   user: AuthenticatedUser;
+  activeModule?: AppModuleId;
   children: React.ReactNode;
-}
-
-interface NavItem {
-  href: string;
-  label: string;
-  shortLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
-  implemented: boolean;
 }
 
 function getInitials(name: string): string {
@@ -82,65 +71,249 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function DashboardShell({ user, children }: DashboardShellProps) {
+interface ModuleSwitcherProps {
+  activeModule: AppModuleDefinition;
+  modules: AppModuleDefinition[];
+  collapsed?: boolean;
+  variant?: "sidebar" | "topbar";
+}
+
+function ModuleSwitcher({
+  activeModule,
+  modules,
+  collapsed = false,
+  variant = "sidebar",
+}: ModuleSwitcherProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  if (modules.length <= 1) {
+    return null;
+  }
+
+  const ActiveIcon = activeModule.icon;
+
+  if (variant === "topbar") {
+    return (
+      <div ref={containerRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+        >
+          <ActiveIcon className="h-3.5 w-3.5 text-primary" />
+          <span>{activeModule.shortName}</span>
+          <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+        </button>
+
+        {open && (
+          <div
+            role="menu"
+            className="absolute left-0 z-50 mt-1.5 w-60 rounded-xl border border-border bg-card p-1.5 shadow-lg"
+          >
+            <p className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Pindah Modul
+            </p>
+            <div className="space-y-0.5">
+              {modules.map((mod) => {
+                const Icon = mod.icon;
+                const isCurrent = mod.id === activeModule.id;
+                return (
+                  <Link
+                    key={mod.id}
+                    href={mod.entryHref}
+                    role="menuitem"
+                    onClick={() => setOpen(false)}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
+                      isCurrent
+                        ? "bg-brand-soft font-semibold text-brand-text"
+                        : "text-foreground hover:bg-secondary"
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{mod.name}</p>
+                      <p className="truncate text-[11px] font-normal text-muted-foreground">
+                        {mod.sidebarSubtitle}
+                      </p>
+                    </div>
+                    {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </Link>
+                );
+              })}
+            </div>
+            <div className="mt-1 border-t border-border pt-1">
+              <Link
+                href="/portal"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Portal Modul
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className={cn("relative", collapsed ? "px-2.5 pt-3" : "px-4 pt-3")}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={
+          collapsed
+            ? `Modul aktif: ${activeModule.name} (Klik untuk ganti modul)`
+            : "Ganti modul aktif"
+        }
+        className={cn(
+          "flex w-full cursor-pointer items-center rounded-lg border border-white/15 bg-white/8 text-left text-white transition-colors hover:bg-white/14",
+          collapsed
+            ? "h-10 justify-center px-0"
+            : "gap-2.5 px-3 py-2"
+        )}
+      >
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
+          <ActiveIcon className="h-3.5 w-3.5" />
+        </span>
+        {!collapsed && (
+          <>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-medium tracking-wider text-brand-muted uppercase">
+                Modul Aktif
+              </p>
+              <p className="truncate text-xs font-semibold leading-tight text-white">
+                {activeModule.name}
+              </p>
+            </div>
+            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-white/65" />
+          </>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className={cn(
+            "absolute z-50 rounded-xl border border-border bg-card p-1.5 text-foreground shadow-xl",
+            collapsed
+              ? "top-3 left-[calc(100%+6px)] w-60"
+              : "top-[calc(100%+6px)] right-4 left-4"
+          )}
+        >
+          <p className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Pindah Modul
+          </p>
+          <div className="space-y-0.5">
+            {modules.map((mod) => {
+              const Icon = mod.icon;
+              const isCurrent = mod.id === activeModule.id;
+              return (
+                <Link
+                  key={mod.id}
+                  href={mod.entryHref}
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
+                    isCurrent
+                      ? "bg-brand-soft font-semibold text-brand-text"
+                      : "text-foreground hover:bg-secondary"
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{mod.name}</p>
+                    <p className="truncate text-[11px] font-normal text-muted-foreground">
+                      {mod.sidebarSubtitle}
+                    </p>
+                  </div>
+                  {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </Link>
+              );
+            })}
+          </div>
+          <div className="mt-1 border-t border-border pt-1">
+            <Link
+              href="/portal"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Portal Modul
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DashboardShell({
+  user,
+  activeModule = "so-jd",
+  children,
+}: DashboardShellProps) {
   const pathname = usePathname();
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
   const isAdmin = isAdminRole(user.role);
-  const canApprove = canApproveSoJd(user.role);
-  const showUserManagement = canManageUsers(user.role);
-  const roleLabel = getRoleLabel(user.role);
   const collapsed = useSyncExternalStore(
     subscribeSidebarState,
     getSidebarSnapshot,
     getSidebarServerSnapshot
   );
 
-  const approvalNavItem: NavItem = {
-    href: "/approvals",
-    label: isAdmin
-      ? "Pengajuan & Approval"
-      : canApprove
-        ? "Approval SO / JD"
-        : "Pengajuan SO / JD",
-    shortLabel: canApprove ? "Approval" : "Pengajuan",
-    icon: ClipboardCheck,
-    implemented: true,
-  };
-
-  const mainNavItems: NavItem[] = isAdmin
-    ? [
-        { href: "/", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, implemented: true },
-        { href: "/departments", label: "Direktorat & Divisi", shortLabel: "Unit Org", icon: Building2, implemented: true },
-        { href: "/positions", label: "Jabatan & Pemegang", shortLabel: "Jabatan", icon: Briefcase, implemented: true },
-        { href: "/employees", label: "Data Karyawan", shortLabel: "Karyawan", icon: IdCard, implemented: true },
-        { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
-        { href: "/job-descriptions", label: "Job Description", shortLabel: "JD", icon: FileText, implemented: true },
-        approvalNavItem,
-        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
-      ]
-    : [
-        { href: "/", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, implemented: true },
-        { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
-        { href: "/job-descriptions", label: "Job Description Aktif", shortLabel: "JD Aktif", icon: FileText, implemented: true },
-        approvalNavItem,
-        { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
-      ];
-
-  const adminNavItems: NavItem[] = showUserManagement
-    ? [{ href: "/users", label: "User & Role", shortLabel: "User", icon: Users, implemented: true }]
-    : [];
-
-  const allNavItems = [...mainNavItems, ...adminNavItems];
+  const accessibleModules = getAccessibleModules(user);
+  const currentModule = getModuleDefinition(activeModule);
+  const navGroups = currentModule.getNavGroups(user);
+  const allNavItems = navGroups.flatMap((group) => group.items);
+  const roleLabel = currentModule.getUserRoleBadge(user);
   const initials = getInitials(user.fullName);
 
-  function isNavActive(item: NavItem) {
-    return (
-      item.implemented &&
-      (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href))
-    );
+  function isNavActive(item: ModuleNavItem) {
+    if (!item.implemented) return false;
+    if (item.href === "/" || item.href === "/hc") {
+      return pathname === item.href;
+    }
+    return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
 
-  function renderSidebarItem(item: NavItem) {
+  function renderSidebarItem(item: ModuleNavItem) {
     const Icon = item.icon;
     const isActive = isNavActive(item);
 
@@ -149,11 +322,27 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         <div
           key={item.href}
           aria-disabled="true"
-          title="Akan tersedia pada fase berikutnya"
-          className="flex h-10 cursor-not-allowed items-center gap-2.5 rounded-lg px-3.5 text-sm font-medium text-brand-soft/75"
+          title={
+            item.comingSoonLabel
+              ? `${item.label} — Tersedia pada ${item.comingSoonLabel}`
+              : "Akan tersedia pada fase berikutnya"
+          }
+          className={cn(
+            "flex h-10 cursor-not-allowed items-center rounded-lg text-sm font-medium text-brand-soft/65",
+            collapsed ? "justify-center px-0" : "gap-2.5 px-3.5"
+          )}
         >
           <Icon className="h-4 w-4 shrink-0" />
-          <span className="truncate">{item.label}</span>
+          {!collapsed && (
+            <>
+              <span className="truncate">{item.label}</span>
+              {item.comingSoonLabel && (
+                <span className="ml-auto rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-brand-muted">
+                  {item.comingSoonLabel}
+                </span>
+              )}
+            </>
+          )}
         </div>
       );
     }
@@ -181,7 +370,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
     );
   }
 
-  function renderTabletNavItem(item: NavItem) {
+  function renderTabletNavItem(item: ModuleNavItem) {
     const isActive = isNavActive(item);
 
     if (!item.implemented) {
@@ -189,7 +378,11 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         <span
           key={item.href}
           aria-disabled="true"
-          title="Akan tersedia pada fase berikutnya"
+          title={
+            item.comingSoonLabel
+              ? `${item.label} — Tersedia pada ${item.comingSoonLabel}`
+              : "Akan tersedia pada fase berikutnya"
+          }
           className="cursor-not-allowed px-2 py-1 text-xs font-medium text-slate-400 whitespace-nowrap"
         >
           {item.shortLabel}
@@ -233,7 +426,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           )}
         >
           <Link
-            href="/"
+            href={currentModule.entryHref}
             title={BRANDING_DEFAULTS.companyName}
             className={cn(
               "flex min-w-0 items-center transition-opacity hover:opacity-95",
@@ -246,7 +439,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             {!collapsed && (
               <div className="min-w-0">
                 <p className="truncate text-[12px] font-semibold leading-tight text-white">
-                  {BRANDING_DEFAULTS.appSubtitle}
+                  {currentModule.sidebarSubtitle}
                 </p>
                 <p className="mt-0.5 truncate text-[10px] text-brand-muted">
                   {BRANDING_DEFAULTS.companyName}
@@ -270,6 +463,14 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
 
         <div className="h-px w-full bg-white/13" />
 
+        {/* Dropdown Module Switcher (only shown if user has > 1 module) */}
+        <ModuleSwitcher
+          activeModule={currentModule}
+          modules={accessibleModules}
+          collapsed={collapsed}
+          variant="sidebar"
+        />
+
         {/* Navigation Groups */}
         <nav
           className={cn(
@@ -289,29 +490,22 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             </button>
           )}
 
-          {!collapsed && (
-            <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-              MENU UTAMA
-            </p>
-          )}
-          <div className="flex flex-col gap-1.5">
-            {mainNavItems.map(renderSidebarItem)}
-          </div>
-
-          {adminNavItems.length > 0 && (
-            <>
-              {collapsed ? (
+          {navGroups.map((group, groupIndex) => (
+            <div key={group.title} className={groupIndex > 0 ? "mt-6" : undefined}>
+              {groupIndex > 0 && collapsed ? (
                 <div className="my-3 h-px bg-white/12" />
               ) : (
-                <p className="mt-6 px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-                  ADMINISTRASI
-                </p>
+                !collapsed && (
+                  <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+                    {group.title}
+                  </p>
+                )
               )}
               <div className="flex flex-col gap-1.5">
-                {adminNavItems.map(renderSidebarItem)}
+                {group.items.map(renderSidebarItem)}
               </div>
-            </>
-          )}
+            </div>
+          ))}
         </nav>
 
         {/* User Footer — Calm, compact corporate profile bar */}
@@ -361,17 +555,24 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         </div>
       </aside>
 
-      {/* Tablet & Mobile Top Navigation Bar — 66px #FFFFFF per docs/design.md §3.2 */}
+      {/* Tablet & Mobile Top Navigation Bar — 66px #FFFFFF */}
       <header className="sticky top-0 z-30 flex min-h-[66px] flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6 xl:hidden">
-        <Link href="/" className="flex items-center gap-2.5">
-          <ReethauLogo className="h-8 w-auto" />
-          <span className="font-display text-[15px] font-bold tracking-tight text-foreground">
-            {BRANDING_DEFAULTS.companyName}{" "}
-            <span className="hidden font-sans text-xs font-medium text-muted-foreground sm:inline">
-              · SO &amp; JD
+        <div className="flex items-center gap-2.5">
+          <Link href={currentModule.entryHref} className="flex items-center gap-2.5">
+            <ReethauLogo className="h-8 w-auto" />
+            <span className="font-display text-[15px] font-bold tracking-tight text-foreground">
+              {BRANDING_DEFAULTS.companyName}{" "}
+              <span className="hidden font-sans text-xs font-medium text-muted-foreground sm:inline">
+                · {currentModule.shortName}
+              </span>
             </span>
-          </span>
-        </Link>
+          </Link>
+          <ModuleSwitcher
+            activeModule={currentModule}
+            modules={accessibleModules}
+            variant="topbar"
+          />
+        </div>
 
         <nav className="flex items-center gap-1 overflow-x-auto">
           {allNavItems.map(renderTabletNavItem)}

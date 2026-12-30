@@ -2,9 +2,16 @@ import "server-only";
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { canApproveSoJd, isAdminRole, isSuperadmin } from "@/lib/auth/roles";
+import {
+  canApproveSoJd,
+  hasHcAccess,
+  isAdminRole,
+  isHcHeadAccess,
+  isHcValidatorAccess,
+  isSuperadmin,
+} from "@/lib/auth/roles";
 import type { AuthenticatedUser } from "@/types/domain";
-import type { UserRole } from "@/types/database";
+import type { HcRole, UserRole } from "@/types/database";
 
 export class AuthError extends Error {
   readonly statusCode: number;
@@ -18,7 +25,8 @@ export class AuthError extends Error {
 
 /**
  * Verifies the active Supabase session (locally via JWKS when asymmetric JWTs are
- * enabled, falling back to Auth API otherwise) and loads the user's profile and role.
+ * enabled, falling back to Auth API otherwise) and loads the user's profile, role,
+ * and optional HC module membership in parallel.
  * Deduplicated per server request via React.cache() so layout + page don't double-query.
  * Throws AuthError(401) if unauthenticated or profile is missing.
  */
@@ -34,21 +42,38 @@ export const requireSession = cache(async (): Promise<AuthenticatedUser> => {
     throw new AuthError("Sesi tidak valid. Silakan masuk kembali.", 401);
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, full_name, role")
-    .eq("id", userId)
-    .single();
+  const [profileRes, hcMemberRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, full_name, role")
+      .eq("id", userId)
+      .single(),
+    supabase
+      .from("hc_members")
+      .select("hc_role, is_active")
+      .eq("profile_id", userId)
+      .eq("is_active", true)
+      .maybeSingle(),
+  ]);
 
-  if (profileError || !profile) {
+  if (profileRes.error || !profileRes.data) {
     throw new AuthError("Profil pengguna tidak ditemukan.", 403);
   }
 
+  const rawHcRole = hcMemberRes.data?.hc_role;
+  const hcRole: HcRole | null =
+    rawHcRole === "hc_head" ||
+    rawHcRole === "hc_supervisor" ||
+    rawHcRole === "hc_pic"
+      ? rawHcRole
+      : null;
+
   return {
-    id: profile.id,
+    id: profileRes.data.id,
     email: typeof claims?.email === "string" ? claims.email : "",
-    fullName: profile.full_name,
-    role: profile.role as UserRole,
+    fullName: profileRes.data.full_name,
+    role: profileRes.data.role as UserRole,
+    hcRole,
   };
 });
 
@@ -94,3 +119,51 @@ export async function requireApprover(): Promise<AuthenticatedUser> {
   }
   return user;
 }
+
+/**
+ * Verifies that the authenticated user has access to the HC Planning module
+ * (Superadmin or active member of `hc_members`).
+ * Deduplicated per request via React.cache().
+ */
+export const requireHcMember = cache(async (): Promise<AuthenticatedUser> => {
+  const user = await requireSession();
+  if (!hasHcAccess(user.role, user.hcRole)) {
+    throw new AuthError(
+      "Akses ditolak. Modul HC Planning hanya dapat diakses oleh tim internal HC atau Superadmin.",
+      403
+    );
+  }
+  return user;
+});
+
+/**
+ * Verifies that the authenticated user can validate HC activity progress updates
+ * (Superadmin, `hc_head`, or `hc_supervisor`).
+ * Deduplicated per request via React.cache().
+ */
+export const requireHcValidator = cache(async (): Promise<AuthenticatedUser> => {
+  const user = await requireSession();
+  if (!isHcValidatorAccess(user.role, user.hcRole)) {
+    throw new AuthError(
+      "Akses ditolak. Hanya HC Head, HC Supervisor, atau Superadmin yang diizinkan.",
+      403
+    );
+  }
+  return user;
+});
+
+/**
+ * Verifies that the authenticated user has HC Head authority
+ * (Superadmin or `hc_head`).
+ * Deduplicated per request via React.cache().
+ */
+export const requireHcHead = cache(async (): Promise<AuthenticatedUser> => {
+  const user = await requireSession();
+  if (!isHcHeadAccess(user.role, user.hcRole)) {
+    throw new AuthError(
+      "Akses ditolak. Hanya HC Head atau Superadmin yang diizinkan.",
+      403
+    );
+  }
+  return user;
+});

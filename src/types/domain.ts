@@ -2,6 +2,7 @@ import type {
   CompanySettingsRow,
   DepartmentRow,
   EmployeeRow,
+  HcRole,
   JobDescriptionRow,
   PositionRow,
   UserRole,
@@ -12,6 +13,8 @@ export interface AuthenticatedUser {
   email: string;
   fullName: string;
   role: UserRole;
+  /** Explicit active HC role from `hc_members`, or null if non-HC. Note: superadmin implicitly has full HC access. */
+  hcRole: HcRole | null;
 }
 
 export interface PositionWithRelations extends PositionRow {

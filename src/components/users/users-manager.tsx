@@ -6,17 +6,23 @@ import {
   createUserAction,
   deleteUserAction,
   resetUserPasswordAction,
+  updateUserHcRoleAction,
   updateUserRoleAction,
 } from "@/actions/users";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import {
+  getHcRoleBadgeClass,
   getRoleBadgeClass,
   getRoleLabel,
+  HC_ROLE_DESCRIPTIONS,
+  HC_ROLE_LABELS,
+  HC_ROLES,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   USER_ROLES,
 } from "@/lib/auth/roles";
 import type { ManagedUser } from "@/lib/queries/users";
+import type { HcRoleOption } from "@/lib/validators/users";
 import type { UserRole } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,6 +61,7 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
   const [newFullName, setNewFullName] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<UserRole>("user");
+  const [newHcRole, setNewHcRole] = useState<HcRoleOption>("none");
 
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState("");
@@ -72,6 +79,7 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
         fullName: newFullName,
         password: newPassword,
         role: newRole,
+        hcRole: newRole === "superadmin" ? "none" : newHcRole,
       });
 
       if (result.success) {
@@ -84,6 +92,7 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
         setNewFullName("");
         setNewPassword("");
         setNewRole("user");
+        setNewHcRole("none");
       } else {
         setFeedback({ type: "error", text: result.error });
       }
@@ -98,6 +107,21 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
         setFeedback({
           type: "success",
           text: result.message ?? "Role diperbarui.",
+        });
+      } else {
+        setFeedback({ type: "error", text: result.error });
+      }
+    });
+  }
+
+  function handleHcRoleChange(userId: string, hcRole: HcRoleOption) {
+    setFeedback(null);
+    startTransition(async () => {
+      const result = await updateUserHcRoleAction({ userId, hcRole });
+      if (result.success) {
+        setFeedback({
+          type: "success",
+          text: result.message ?? "Akses modul HC diperbarui.",
         });
       } else {
         setFeedback({ type: "error", text: result.error });
@@ -211,7 +235,10 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                     Email
                   </TableHead>
                   <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Role
+                    Role SO &amp; JD
+                  </TableHead>
+                  <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Akses Modul HC
                   </TableHead>
                   <TableHead className="px-5 py-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Status
@@ -247,6 +274,35 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                         >
                           {getRoleLabel(u.role)}
                         </span>
+                      </TableCell>
+                      <TableCell className="px-5">
+                        {u.role === "superadmin" ? (
+                          <span
+                            className={`inline-flex h-6 items-center justify-center rounded-md px-2.5 text-xs font-semibold ${getHcRoleBadgeClass("hc_head")}`}
+                          >
+                            Akses Penuh (Otomatis)
+                          </span>
+                        ) : (
+                          <select
+                            aria-label={`Ubah akses modul HC untuk ${u.fullName}`}
+                            value={u.hcRole ?? "none"}
+                            disabled={isPending}
+                            onChange={(e) =>
+                              handleHcRoleChange(
+                                u.id,
+                                e.target.value as HcRoleOption
+                              )
+                            }
+                            className="h-[30px] rounded-md border border-input bg-background px-2.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-ring"
+                          >
+                            <option value="none">Non-HC (Tidak Ada)</option>
+                            {HC_ROLES.map((hr) => (
+                              <option key={hr} value={hr}>
+                                {HC_ROLE_LABELS[hr]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </TableCell>
                       <TableCell className="px-5">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
@@ -386,7 +442,7 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
 
             <div className="space-y-1.5">
               <Label htmlFor="create-role" className="text-xs text-slate-700">
-                Role Akses
+                Role Akses SO &amp; JD
               </Label>
               <select
                 id="create-role"
@@ -402,6 +458,30 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                 ))}
               </select>
             </div>
+
+            {newRole !== "superadmin" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="create-hc-role" className="text-xs text-slate-700">
+                  Akses Modul HC Planning (Opsional)
+                </Label>
+                <select
+                  id="create-hc-role"
+                  value={newHcRole}
+                  onChange={(e) =>
+                    setNewHcRole(e.target.value as HcRoleOption)
+                  }
+                  disabled={isPending}
+                  className="flex h-[38px] w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="none">Non-HC — Tidak memiliki akses modul HC</option>
+                  {HC_ROLES.map((hr) => (
+                    <option key={hr} value={hr}>
+                      {HC_ROLE_LABELS[hr]} — {HC_ROLE_DESCRIPTIONS[hr]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <DialogFooter className="pt-2">
               <Button

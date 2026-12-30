@@ -1,0 +1,304 @@
+import type { ComponentType } from "react";
+import {
+  Briefcase,
+  Building2,
+  CalendarRange,
+  CheckSquare,
+  ClipboardCheck,
+  Download,
+  FileText,
+  GitFork,
+  IdCard,
+  LayoutDashboard,
+  LineChart,
+  ListChecks,
+  Network,
+  Settings,
+  Users,
+} from "lucide-react";
+import {
+  canApproveSoJd,
+  canManageUsers,
+  getEffectiveHcRole,
+  getHcRoleLabel,
+  getRoleLabel,
+  hasHcAccess,
+  isAdminRole,
+  isHcHeadAccess,
+  isHcValidatorAccess,
+  isSuperadmin,
+} from "@/lib/auth/roles";
+import type { AuthenticatedUser } from "@/types/domain";
+
+export type AppModuleId = "so-jd" | "hc-planning";
+
+export interface ModuleNavItem {
+  href: string;
+  label: string;
+  shortLabel: string;
+  icon: ComponentType<{ className?: string }>;
+  implemented: boolean;
+  comingSoonLabel?: string;
+}
+
+export interface ModuleNavGroup {
+  title: string;
+  items: ModuleNavItem[];
+}
+
+export interface AppModuleDefinition {
+  id: AppModuleId;
+  name: string;
+  shortName: string;
+  sidebarSubtitle: string;
+  description: string;
+  entryHref: string;
+  icon: ComponentType<{ className?: string }>;
+  hasAccess: (user: AuthenticatedUser) => boolean;
+  getUserRoleBadge: (user: AuthenticatedUser) => string;
+  getNavGroups: (user: AuthenticatedUser) => ModuleNavGroup[];
+}
+
+export const APP_MODULES: readonly AppModuleDefinition[] = [
+  {
+    id: "so-jd",
+    name: "SO & JD",
+    shortName: "SO & JD",
+    sidebarSubtitle: "Manajemen SO & JD",
+    description:
+      "Struktur Organisasi, Jabatan, Data Karyawan, Job Description, Approval, dan Export Dokumen.",
+    entryHref: "/",
+    icon: Network,
+    hasAccess: () => true,
+    getUserRoleBadge: (user) => getRoleLabel(user.role),
+    getNavGroups: (user) => {
+      const isAdmin = isAdminRole(user.role);
+      const canApprove = canApproveSoJd(user.role);
+      const showUserManagement = canManageUsers(user.role);
+
+      const approvalNavItem: ModuleNavItem = {
+        href: "/approvals",
+        label: isAdmin
+          ? "Pengajuan & Approval"
+          : canApprove
+            ? "Approval SO / JD"
+            : "Pengajuan SO / JD",
+        shortLabel: canApprove ? "Approval" : "Pengajuan",
+        icon: ClipboardCheck,
+        implemented: true,
+      };
+
+      const mainItems: ModuleNavItem[] = isAdmin
+        ? [
+            {
+              href: "/",
+              label: "Dashboard",
+              shortLabel: "Dashboard",
+              icon: LayoutDashboard,
+              implemented: true,
+            },
+            {
+              href: "/departments",
+              label: "Direktorat & Divisi",
+              shortLabel: "Unit Org",
+              icon: Building2,
+              implemented: true,
+            },
+            {
+              href: "/positions",
+              label: "Jabatan & Pemegang",
+              shortLabel: "Jabatan",
+              icon: Briefcase,
+              implemented: true,
+            },
+            {
+              href: "/employees",
+              label: "Data Karyawan",
+              shortLabel: "Karyawan",
+              icon: IdCard,
+              implemented: true,
+            },
+            {
+              href: "/org-chart",
+              label: "Bagan SO",
+              shortLabel: "Bagan SO",
+              icon: GitFork,
+              implemented: true,
+            },
+            {
+              href: "/job-descriptions",
+              label: "Job Description",
+              shortLabel: "JD",
+              icon: FileText,
+              implemented: true,
+            },
+            approvalNavItem,
+            {
+              href: "/export",
+              label: "Export Dokumen",
+              shortLabel: "Export",
+              icon: Download,
+              implemented: true,
+            },
+          ]
+        : [
+            {
+              href: "/",
+              label: "Dashboard",
+              shortLabel: "Dashboard",
+              icon: LayoutDashboard,
+              implemented: true,
+            },
+            {
+              href: "/org-chart",
+              label: "Bagan SO",
+              shortLabel: "Bagan SO",
+              icon: GitFork,
+              implemented: true,
+            },
+            {
+              href: "/job-descriptions",
+              label: "Job Description Aktif",
+              shortLabel: "JD Aktif",
+              icon: FileText,
+              implemented: true,
+            },
+            approvalNavItem,
+            {
+              href: "/export",
+              label: "Export Dokumen",
+              shortLabel: "Export",
+              icon: Download,
+              implemented: true,
+            },
+          ];
+
+      const groups: ModuleNavGroup[] = [
+        { title: "MENU UTAMA", items: mainItems },
+      ];
+
+      if (showUserManagement) {
+        groups.push({
+          title: "ADMINISTRASI",
+          items: [
+            {
+              href: "/users",
+              label: "User & Role",
+              shortLabel: "User",
+              icon: Users,
+              implemented: true,
+            },
+          ],
+        });
+      }
+
+      return groups;
+    },
+  },
+  {
+    id: "hc-planning",
+    name: "HC Planning",
+    shortName: "HC Plan",
+    sidebarSubtitle: "HC Planning & Monitoring",
+    description:
+      "Perencanaan Kerja Tahunan HC, Pelaksanaan & Bukti Aktivitas, Validasi, serta Review KPI.",
+    entryHref: "/hc",
+    icon: CalendarRange,
+    hasAccess: (user) => hasHcAccess(user.role, user.hcRole),
+    getUserRoleBadge: (user) => {
+      const effective = getEffectiveHcRole(user.role, user.hcRole);
+      if (isSuperadmin(user.role)) {
+        return "Superadmin · HC Head";
+      }
+      return getHcRoleLabel(effective);
+    },
+    getNavGroups: (user) => {
+      const isValidator = isHcValidatorAccess(user.role, user.hcRole);
+      const isHead = isHcHeadAccess(user.role, user.hcRole);
+
+      const mainItems: ModuleNavItem[] = [
+        {
+          href: "/hc",
+          label: "Annual HC Dashboard",
+          shortLabel: "Dashboard",
+          icon: LayoutDashboard,
+          implemented: true,
+        },
+        {
+          href: "/hc/planning",
+          label: "Annual Planning",
+          shortLabel: "Planning",
+          icon: CalendarRange,
+          implemented: true,
+        },
+        {
+          href: "/hc/activities",
+          label: "Aktivitas & Bukti",
+          shortLabel: "Aktivitas",
+          icon: ListChecks,
+          implemented: false,
+          comingSoonLabel: "Fase 3",
+        },
+      ];
+
+      if (isValidator) {
+        mainItems.push({
+          href: "/hc/validations",
+          label: "Validasi Progres",
+          shortLabel: "Validasi",
+          icon: CheckSquare,
+          implemented: false,
+          comingSoonLabel: "Fase 3",
+        });
+      }
+
+      mainItems.push({
+        href: "/hc/reviews",
+        label: "Monthly & Quarterly",
+        shortLabel: "Review KPI",
+        icon: LineChart,
+        implemented: false,
+        comingSoonLabel: "Fase 4",
+      });
+
+      const groups: ModuleNavGroup[] = [
+        { title: "MODUL HC PLANNING", items: mainItems },
+      ];
+
+      if (isHead) {
+        groups.push({
+          title: "PENGATURAN HC",
+          items: [
+            {
+              href: "/hc/settings",
+              label: "Pengaturan & Threshold",
+              shortLabel: "Pengaturan",
+              icon: Settings,
+              implemented: true,
+            },
+          ],
+        });
+      }
+
+      return groups;
+    },
+  },
+];
+
+export function getAccessibleModules(
+  user: AuthenticatedUser
+): AppModuleDefinition[] {
+  return APP_MODULES.filter((mod) => mod.hasAccess(user));
+}
+
+export function getModuleDefinition(id: AppModuleId): AppModuleDefinition {
+  const found = APP_MODULES.find((mod) => mod.id === id);
+  return found ?? APP_MODULES[0];
+}
+
+export function getModuleByPathname(pathname: string): AppModuleId {
+  if (pathname === "/hc" || pathname.startsWith("/hc/")) {
+    return "hc-planning";
+  }
+  return "so-jd";
+}

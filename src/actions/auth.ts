@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AuthError, requireSession } from "@/lib/auth/guard";
+import { hasHcAccess } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import {
   loginSchema,
@@ -30,20 +31,41 @@ export async function loginAction(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data: signInData, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
 
-  if (error) {
+  if (error || !signInData.user) {
     return {
       success: false,
       error: "Email atau kata sandi salah. Silakan coba lagi.",
     };
   }
 
+  const [profileRes, hcMemberRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", signInData.user.id)
+      .single(),
+    supabase
+      .from("hc_members")
+      .select("hc_role")
+      .eq("profile_id", signInData.user.id)
+      .eq("is_active", true)
+      .maybeSingle(),
+  ]);
+
+  const destination = hasHcAccess(
+    profileRes.data?.role,
+    hcMemberRes.data?.hc_role
+  )
+    ? "/portal"
+    : "/";
+
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect(destination);
 }
 
 export async function logoutAction(): Promise<void> {

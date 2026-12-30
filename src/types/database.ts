@@ -323,3 +323,252 @@ export interface ChangeRequestRow {
   created_at: string;
   updated_at: string;
 }
+
+// ============================================================================
+// HC Planning Module Types
+// ============================================================================
+
+export type HcRole = "hc_head" | "hc_supervisor" | "hc_pic";
+
+export type HcPlanningYearStatus = "draft" | "in_review" | "locked" | "closed";
+
+export type HcObjectivePriority = "high" | "medium" | "low";
+
+export type HcProgramApprovalStatus =
+  | "draft"
+  | "submitted"
+  | "revision_required"
+  | "approved_locked";
+
+export type HcKpiFrequency = "monthly" | "annual";
+
+export type HcPerformanceStatus = "on_track" | "at_risk" | "critical";
+
+export type HcActivityStatus =
+  | "not_started"
+  | "in_progress"
+  | "submitted_for_validation"
+  | "needs_correction"
+  | "completed";
+
+export type HcValidationStatus = "pending" | "approved" | "returned";
+
+export type HcCorrectiveActionType = "recovery" | "escalation";
+
+export type HcCorrectiveTriggerStatus = "at_risk" | "critical";
+
+export type HcCorrectiveActionStatus =
+  | "open"
+  | "in_progress"
+  | "resolved_pending_check"
+  | "escalated"
+  | "closed";
+
+export interface HcMemberRow {
+  id: string;
+  profile_id: string;
+  hc_role: HcRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+export interface HcPlanningYearRow {
+  id: string;
+  year: number;
+  title: string;
+  strategy_summary: string | null;
+  status: HcPlanningYearStatus;
+  on_track_min_pct: number;
+  at_risk_min_pct: number;
+  locked_at: string | null;
+  locked_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface HcObjectiveRow {
+  id: string;
+  planning_year_id: string;
+  code: string | null;
+  title: string;
+  description: string | null;
+  priority: HcObjectivePriority;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+export interface HcWorkstreamRow {
+  id: string;
+  planning_year_id: string;
+  objective_id: string | null;
+  code: string | null;
+  name: string;
+  description: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+export interface HcProgramRow {
+  id: string;
+  planning_year_id: string;
+  workstream_id: string;
+  code: string | null;
+  title: string;
+  description: string | null;
+  deliverables: string[];
+  start_date: string;
+  end_date: string;
+  approval_status: HcProgramApprovalStatus;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  progress_pct: number;
+  budget_plan_total: number;
+  budget_actual_total: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface HcProgramKpiRow {
+  id: string;
+  program_id: string;
+  name: string;
+  tracking_frequency: HcKpiFrequency;
+  unit: string;
+  target_value: number;
+  actual_value: number;
+  achievement_pct: number;
+  performance_status: HcPerformanceStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HcKpiMonthlyEntryRow {
+  id: string;
+  kpi_id: string;
+  month: number;
+  target_value: number;
+  actual_value: number;
+  achievement_pct: number;
+  performance_status: HcPerformanceStatus;
+  notes: string | null;
+  updated_at: string;
+  updated_by: string | null;
+}
+
+export interface HcActivityRow {
+  id: string;
+  program_id: string;
+  title: string;
+  description: string | null;
+  pic_profile_id: string | null;
+  supervisor_profile_id: string | null;
+  start_date: string;
+  due_date: string;
+  weight: number;
+  budget_plan: number;
+  budget_actual: number;
+  progress_pct: number;
+  status: HcActivityStatus;
+  last_validation_note: string | null;
+  validated_by: string | null;
+  validated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HcActivityUpdateRow {
+  id: string;
+  activity_id: string;
+  submitted_by: string;
+  reported_progress_pct: number;
+  reported_budget_actual: number;
+  progress_note: string;
+  validation_status: HcValidationStatus;
+  validated_by: string | null;
+  validated_at: string | null;
+  validation_note: string | null;
+  created_at: string;
+}
+
+export interface HcActivityEvidenceRow {
+  id: string;
+  activity_id: string;
+  activity_update_id: string | null;
+  file_name: string;
+  file_type: string;
+  file_size: number;
+  storage_path: string;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface HcMonthlyReviewRow {
+  id: string;
+  planning_year_id: string;
+  month: number;
+  summary: string | null;
+  deviations_notes: string | null;
+  overall_status: HcPerformanceStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HcCorrectiveActionRow {
+  id: string;
+  planning_year_id: string;
+  monthly_review_id: string | null;
+  program_id: string | null;
+  kpi_id: string | null;
+  action_type: HcCorrectiveActionType;
+  trigger_status: HcCorrectiveTriggerStatus;
+  issue_description: string;
+  action_plan: string;
+  owner_profile_id: string;
+  deadline: string;
+  status: HcCorrectiveActionStatus;
+  escalated_to_hc_head: boolean;
+  resolution_note: string | null;
+  closed_by: string | null;
+  closed_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HcQuarterlyReviewRow {
+  id: string;
+  planning_year_id: string;
+  quarter: number;
+  strategic_summary: string | null;
+  priority_updates: string | null;
+  next_cycle_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HcAuditLogRow {
+  id: string;
+  planning_year_id: string | null;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  note: string | null;
+  metadata: Record<string, unknown>;
+  actor_profile_id: string;
+  created_at: string;
+}
