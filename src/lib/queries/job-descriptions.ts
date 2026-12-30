@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isAdminRole } from "@/lib/auth/roles";
 import { sortPositionsByHierarchy } from "@/lib/org-chart/sort";
 import { createClient } from "@/lib/supabase/server";
 import type { JobDescriptionRow, UserRole } from "@/types/database";
@@ -31,7 +32,7 @@ export async function getJobDescriptionsPageData(
   role: UserRole
 ): Promise<PositionJdBundle[]> {
   const supabase = await createClient();
-  const isAdmin = role === "admin";
+  const isAdmin = isAdminRole(role);
 
   const [departmentsRes, positionsRes, employeesRes, jdsRes, profilesRes, settingsRes] =
     await Promise.all([

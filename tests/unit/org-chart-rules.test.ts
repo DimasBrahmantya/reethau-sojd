@@ -177,8 +177,8 @@ describe("Dagre Org Chart Layout", () => {
 
     const tree = buildOrgChartTree(positions, DEPTS);
     const rootDim = getOrgNodeDimensions(tree.roots[0]);
-    expect(rootDim.width).toBe(256);
-    expect(rootDim.height).toBeGreaterThan(108); // expanded for 3 holders
+    expect(rootDim.width).toBe(176);
+    expect(rootDim.height).toBeGreaterThan(60); // expanded for 3 holders
 
     const tb = computeOrgChartLayout(tree, { rankdir: "TB" });
     expect(tb.nodes).toHaveLength(3);

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthError, requireSession } from "@/lib/auth/guard";
+import { isAdminRole } from "@/lib/auth/roles";
 import { getJobDescriptionsPageData } from "@/lib/queries/job-descriptions";
 import { JobDescriptionsManager } from "@/components/job-descriptions/job-descriptions-manager";
 
@@ -26,7 +27,7 @@ export default async function JobDescriptionsPage({
   return (
     <JobDescriptionsManager
       bundles={bundles}
-      isAdmin={user.role === "admin"}
+      isAdmin={isAdminRole(user.role)}
       initialPositionId={positionId}
     />
   );

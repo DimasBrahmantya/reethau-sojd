@@ -1,5 +1,7 @@
 import "server-only";
 
+import fs from "node:fs";
+import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { buildOrgChartTree } from "@/lib/org-chart/tree";
 import type {
@@ -15,6 +17,33 @@ import {
 import { loadCompanyLogoPng } from "./template-config";
 import type { RenderedChartImage } from "./types";
 
+let cachedFontFiles: string[] | null = null;
+
+function getBundledFontFiles(): string[] {
+  if (cachedFontFiles !== null) return cachedFontFiles;
+  const fontDir = path.join(process.cwd(), "public", "fonts");
+  const candidates = [
+    "Geist-Regular.ttf",
+    "Geist-Bold.ttf",
+    "Inter-Regular.ttf",
+    "Inter-Bold.ttf",
+  ];
+  cachedFontFiles = candidates
+    .map((file) => path.join(fontDir, file))
+    .filter((filePath) => fs.existsSync(filePath));
+  return cachedFontFiles;
+}
+
+function getResvgFontOptions() {
+  const fontFiles = getBundledFontFiles();
+  return {
+    fontFiles,
+    loadSystemFonts: true,
+    defaultFontFamily: fontFiles.length > 0 ? "Geist" : "Segoe UI",
+    sansSerifFamily: fontFiles.length > 0 ? "Geist" : "Arial",
+  };
+}
+
 function renderSvgToPngBuffer(
   svg: string,
   logicalWidth: number
@@ -28,11 +57,7 @@ function renderSvgToPngBuffer(
       value: targetWidth,
     },
     background: "#FFFFFF",
-    font: {
-      loadSystemFonts: true,
-      defaultFontFamily: "Segoe UI",
-      sansSerifFamily: "Arial",
-    },
+    font: getResvgFontOptions(),
   });
 
   const pngData = resvg.render();
@@ -168,11 +193,7 @@ export function renderMiniPositionChart(
   const resvg = new Resvg(miniSvg.svg, {
     fitTo: { mode: "width", value: targetWidth },
     background: "#FFFFFF",
-    font: {
-      loadSystemFonts: true,
-      defaultFontFamily: "Segoe UI",
-      sansSerifFamily: "Arial",
-    },
+    font: getResvgFontOptions(),
   });
   const pngData = resvg.render();
 

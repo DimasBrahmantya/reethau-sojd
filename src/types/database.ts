@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "user";
+export type UserRole = "superadmin" | "admin_od" | "leader_approval" | "user";
 
 export type JobDescriptionStatus = "draft" | "active" | "archived";
 

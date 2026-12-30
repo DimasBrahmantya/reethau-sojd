@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AuthError, requireAdmin } from "@/lib/auth/guard";
+import { AuthError, requireSuperadmin } from "@/lib/auth/guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createUserSchema,
@@ -16,15 +16,15 @@ import {
 import { mapPostgresError } from "@/lib/utils/postgres-errors";
 import type { ActionResult } from "@/types/action";
 
-async function countAdmins(): Promise<number> {
+async function countSuperadmins(): Promise<number> {
   const adminClient = createAdminClient();
   const { count, error } = await adminClient
     .from("profiles")
     .select("id", { count: "exact", head: true })
-    .eq("role", "admin");
+    .eq("role", "superadmin");
 
   if (error) {
-    throw new Error("Gagal memeriksa jumlah Admin.");
+    throw new Error("Gagal memeriksa jumlah Superadmin.");
   }
 
   return count ?? 0;
@@ -34,7 +34,7 @@ export async function createUserAction(
   input: CreateUserInput
 ): Promise<ActionResult<{ id: string }>> {
   try {
-    await requireAdmin();
+    await requireSuperadmin();
 
     const parsed = createUserSchema.safeParse(input);
     if (!parsed.success) {
@@ -102,7 +102,7 @@ export async function updateUserRoleAction(
   input: UpdateUserRoleInput
 ): Promise<ActionResult> {
   try {
-    const currentAdmin = await requireAdmin();
+    const currentAdmin = await requireSuperadmin();
 
     const parsed = updateUserRoleSchema.safeParse(input);
     if (!parsed.success) {
@@ -131,12 +131,15 @@ export async function updateUserRoleAction(
       return { success: false, error: "Pengguna tidak ditemukan." };
     }
 
-    if (targetProfile.role === "admin" && parsed.data.role !== "admin") {
-      const adminCount = await countAdmins();
-      if (adminCount <= 1) {
+    if (
+      targetProfile.role === "superadmin" &&
+      parsed.data.role !== "superadmin"
+    ) {
+      const superadminCount = await countSuperadmins();
+      if (superadminCount <= 1) {
         return {
           success: false,
-          error: "Admin terakhir tidak dapat diturunkan menjadi User.",
+          error: "Superadmin terakhir tidak dapat diturunkan ke role lain.",
         };
       }
     }
@@ -170,7 +173,7 @@ export async function resetUserPasswordAction(
   input: ResetUserPasswordInput
 ): Promise<ActionResult> {
   try {
-    await requireAdmin();
+    await requireSuperadmin();
 
     const parsed = resetUserPasswordSchema.safeParse(input);
     if (!parsed.success) {
@@ -213,7 +216,7 @@ export async function deleteUserAction(
   input: DeleteUserInput
 ): Promise<ActionResult> {
   try {
-    const currentAdmin = await requireAdmin();
+    const currentAdmin = await requireSuperadmin();
 
     const parsed = deleteUserSchema.safeParse(input);
     if (!parsed.success) {
@@ -238,12 +241,12 @@ export async function deleteUserAction(
       return { success: false, error: "Pengguna tidak ditemukan." };
     }
 
-    if (targetProfile.role === "admin") {
-      const adminCount = await countAdmins();
-      if (adminCount <= 1) {
+    if (targetProfile.role === "superadmin") {
+      const superadminCount = await countSuperadmins();
+      if (superadminCount <= 1) {
         return {
           success: false,
-          error: "Admin terakhir tidak dapat dihapus.",
+          error: "Superadmin terakhir tidak dapat dihapus.",
         };
       }
     }

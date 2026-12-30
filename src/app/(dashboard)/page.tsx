@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Download, FileText, GitFork } from "lucide-react";
 import { requireSession } from "@/lib/auth/guard";
+import { isAdminRole } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 
 export default async function DashboardPage() {
   const user = await requireSession();
-  const isAdmin = user.role === "admin";
+  const isAdmin = isAdminRole(user.role);
   const supabase = await createClient();
 
   const [departmentsRes, positionsRes, employeesRes, jdsRes] =

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isAdminRole } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/types/database";
 import type {
@@ -21,10 +22,10 @@ export async function getOrgChartPageData(
     .from("job_descriptions")
     .select("position_id, status, version_number, document_code");
 
-  const scopedJdQuery =
-    role === "admin"
-      ? jdQuery.in("status", ["active", "draft"])
-      : jdQuery.eq("status", "active");
+  const isAdmin = isAdminRole(role);
+  const scopedJdQuery = isAdmin
+    ? jdQuery.in("status", ["active", "draft"])
+    : jdQuery.eq("status", "active");
 
   const [departmentsRes, positionsRes, employeesRes, jdsRes] =
     await Promise.all([
@@ -91,8 +92,7 @@ export async function getOrgChartPageData(
   const positions: OrgChartPositionItem[] = rawPositions.map((pos) => {
     const holderNames = holdersByPos.get(pos.id) ?? [];
     const activeJd = activeJdByPos.get(pos.id) ?? null;
-    const draftJdVersion =
-      role === "admin" ? (draftJdByPos.get(pos.id) ?? null) : null;
+    const draftJdVersion = isAdmin ? (draftJdByPos.get(pos.id) ?? null) : null;
     const dept = deptMap.get(pos.department_id);
 
     return {

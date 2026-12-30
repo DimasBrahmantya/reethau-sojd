@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Loader2, Save } from "lucide-react";
 import { updateOwnProfileAction } from "@/actions/auth";
+import { getRoleBadgeClass, getRoleLabel } from "@/lib/auth/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,16 +69,12 @@ export function ProfileForm({ user }: ProfileFormProps) {
         <Label>Role</Label>
         <div className="flex items-center gap-2 pt-1">
           <span
-            className={
-              user.role === "admin"
-                ? "inline-flex h-6 min-w-[72px] items-center justify-center rounded-md bg-brand-soft px-2.5 text-xs font-semibold text-brand-text"
-                : "inline-flex h-6 min-w-[72px] items-center justify-center rounded-md bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground"
-            }
+            className={`inline-flex h-6 min-w-[72px] items-center justify-center rounded-md px-2.5 text-xs font-semibold ${getRoleBadgeClass(user.role)}`}
           >
-            {user.role === "admin" ? "Admin" : "User"}
+            {getRoleLabel(user.role)}
           </span>
           <span className="text-xs text-muted-foreground">
-            Role hanya dapat diubah oleh Administrator.
+            Role hanya dapat diubah oleh Superadmin.
           </span>
         </div>
       </div>

@@ -8,9 +8,11 @@ node_modules/
 .next/
 out/
 
-# Local docs, audit, MCP config & FigCraft prototype
+# Local docs, audit, MCP config, backups, Vercel & FigCraft prototype
 docs/
 anti-slop/
+backups/
+.vercel/
 .mcp.json
 *.figcraft
 

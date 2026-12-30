@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthError, requireSession } from "@/lib/auth/guard";
+import { isAdminRole } from "@/lib/auth/roles";
 import { getOrgChartPageData } from "@/lib/queries/org-chart";
 import { OrgChartViewer } from "@/components/org-chart/org-chart-viewer";
 
@@ -20,7 +21,7 @@ export default async function OrgChartPage() {
     <OrgChartViewer
       departments={data.departments}
       positions={data.positions}
-      isAdmin={user.role === "admin"}
+      isAdmin={isAdminRole(user.role)}
     />
   );
 }

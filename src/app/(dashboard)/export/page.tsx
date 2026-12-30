@@ -1,5 +1,6 @@
 import { ExportStudio } from "@/components/export/export-studio";
 import { requireSession } from "@/lib/auth/guard";
+import { isAdminRole } from "@/lib/auth/roles";
 import { formatExportTimestamp } from "@/lib/export/template-config";
 import type { ExportDocumentType, ExportFormat } from "@/lib/export/types";
 import { getExportSnapshot } from "@/lib/queries/export";
@@ -31,7 +32,7 @@ export default async function ExportPage({ searchParams }: ExportPageProps) {
 
   return (
     <ExportStudio
-      isAdmin={user.role === "admin"}
+      isAdmin={isAdminRole(user.role)}
       branding={snapshot.branding}
       departments={snapshot.departments}
       orgPositions={snapshot.orgPositions}

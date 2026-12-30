@@ -1,6 +1,6 @@
 import "server-only";
 
-import { requireAdmin } from "@/lib/auth/guard";
+import { requireSuperadmin } from "@/lib/auth/guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { UserRole } from "@/types/database";
 
@@ -14,7 +14,7 @@ export interface ManagedUser {
 }
 
 export async function listUsersForAdmin(): Promise<ManagedUser[]> {
-  await requireAdmin();
+  await requireSuperadmin();
 
   const adminClient = createAdminClient();
   const [profilesRes, authRes] = await Promise.all([

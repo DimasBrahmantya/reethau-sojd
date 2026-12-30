@@ -9,6 +9,13 @@ import {
   updateUserRoleAction,
 } from "@/actions/users";
 import { PageTopbar } from "@/components/layout/page-topbar";
+import {
+  getRoleBadgeClass,
+  getRoleLabel,
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  USER_ROLES,
+} from "@/lib/auth/roles";
 import type { ManagedUser } from "@/lib/queries/users";
 import type { UserRole } from "@/types/database";
 import { Button } from "@/components/ui/button";
@@ -54,7 +61,7 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
 
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
 
-  const adminCount = users.filter((u) => u.role === "admin").length;
+  const superadminCount = users.filter((u) => u.role === "superadmin").length;
 
   function handleCreateSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -141,8 +148,8 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
   return (
     <div className="flex flex-1 flex-col">
       <PageTopbar
-        title="Manajemen User & Role (Khusus Admin)"
-        subtitle="Kelola akun pengguna dan hak akses Admin / User. Menu ini tersembunyi untuk peran User."
+        title="Manajemen User & Role (Khusus Superadmin)"
+        subtitle="Kelola akun pengguna dan hak akses: Superadmin, Admin OD, Leader Approval (SO/JD), dan User."
         actions={
           <Button
             onClick={() => setCreateOpen(true)}
@@ -217,8 +224,9 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
               <TableBody className="divide-y divide-slate-100">
                 {users.map((u) => {
                   const isSelf = u.id === currentUserId;
-                  const isLastAdmin = u.role === "admin" && adminCount <= 1;
-                  const isProtected = isSelf || isLastAdmin;
+                  const isLastSuperadmin =
+                    u.role === "superadmin" && superadminCount <= 1;
+                  const isProtected = isSelf || isLastSuperadmin;
 
                   return (
                     <TableRow key={u.id} className="h-[60px] bg-card">
@@ -235,13 +243,9 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                       </TableCell>
                       <TableCell className="px-5">
                         <span
-                          className={
-                            u.role === "admin"
-                              ? "inline-flex h-6 min-w-[72px] items-center justify-center rounded-md bg-brand-soft px-2.5 text-xs font-semibold text-brand-text"
-                              : "inline-flex h-6 min-w-[72px] items-center justify-center rounded-md bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground"
-                          }
+                          className={`inline-flex h-6 min-w-[84px] items-center justify-center rounded-md px-2.5 text-xs font-semibold ${getRoleBadgeClass(u.role)}`}
                         >
-                          {u.role === "admin" ? "Admin" : "User"}
+                          {getRoleLabel(u.role)}
                         </span>
                       </TableCell>
                       <TableCell className="px-5">
@@ -254,8 +258,8 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                         <div className="flex items-center justify-end gap-2">
                           {isProtected ? (
                             <span className="text-xs text-slate-500">
-                              {isLastAdmin
-                                ? "Dilindungi (Admin Terakhir)"
+                              {isLastSuperadmin
+                                ? "Dilindungi (Superadmin Terakhir)"
                                 : "Akun Anda"}
                             </span>
                           ) : (
@@ -271,8 +275,11 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                               }
                               className="h-[30px] rounded-md border border-input bg-background px-2.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-ring"
                             >
-                              <option value="user">User</option>
-                              <option value="admin">Admin</option>
+                              {USER_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {ROLE_LABELS[r]}
+                                </option>
+                              ))}
                             </select>
                           )}
 
@@ -323,8 +330,8 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
               Kelola Akun &amp; Role Pengguna
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600">
-              Khusus Admin: atur nama pengguna, email perusahaan, kata sandi
-              awal, dan peran (Admin/User).
+              Khusus Superadmin: atur nama pengguna, email perusahaan, kata
+              sandi awal, dan role akses.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-4">
@@ -388,8 +395,11 @@ export function UsersManager({ users, currentUserId }: UsersManagerProps) {
                 disabled={isPending}
                 className="flex h-[38px] w-full rounded-md border border-primary bg-card px-3 py-1 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
-                <option value="user">User (Hanya Lihat &amp; Export)</option>
-                <option value="admin">Admin (Akses Penuh)</option>
+                {USER_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]} — {ROLE_DESCRIPTIONS[r]}
+                  </option>
+                ))}
               </select>
             </div>
 

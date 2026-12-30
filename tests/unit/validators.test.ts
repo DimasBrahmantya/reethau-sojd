@@ -244,20 +244,32 @@ describe("Job Description Validators", () => {
 });
 
 describe("User & Role Validators", () => {
-  it("normalizes email to lowercase and enforces role enum", () => {
+  it("normalizes email to lowercase and enforces 4-role enum", () => {
     const res = createUserSchema.safeParse({
       email: "  Admin.Test@Reethau.COM ",
       fullName: "Admin Uji",
       password: "Password123",
-      role: "admin",
+      role: "superadmin",
     });
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.email).toBe("admin.test@reethau.com");
     }
 
+    for (const validRole of [
+      "superadmin",
+      "admin_od",
+      "leader_approval",
+      "user",
+    ]) {
+      expect(
+        updateUserRoleSchema.safeParse({ userId: VALID_UUID_1, role: validRole })
+          .success
+      ).toBe(true);
+    }
+
     expect(
-      updateUserRoleSchema.safeParse({ userId: VALID_UUID_1, role: "superadmin" })
+      updateUserRoleSchema.safeParse({ userId: VALID_UUID_1, role: "admin" })
         .success
     ).toBe(false);
 

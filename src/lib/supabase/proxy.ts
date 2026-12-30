@@ -1,8 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isAdminRole, isSuperadmin } from "@/lib/auth/roles";
 
 const PUBLIC_PATHS = ["/login"];
-const ADMIN_ONLY_PATHS = ["/users", "/settings"];
+const SUPERADMIN_ONLY_PATHS = ["/users"];
+const ADMIN_ONLY_PATHS = ["/settings"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -62,18 +64,25 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(homeUrl);
   }
 
-  // Enforce admin-only route protection at proxy layer as well
+  // Enforce role-restricted route protection at proxy layer as well
+  const isSuperadminPath = SUPERADMIN_ONLY_PATHS.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
+  );
   const isAdminPath = ADMIN_ONLY_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );
-  if (user && isAdminPath) {
+  if (user && (isSuperadminPath || isAdminPath)) {
     const { data: profile } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", user.id)
       .single();
 
-    if (profile?.role !== "admin") {
+    const allowed = isSuperadminPath
+      ? isSuperadmin(profile?.role)
+      : isAdminRole(profile?.role);
+
+    if (!allowed) {
       const homeUrl = request.nextUrl.clone();
       homeUrl.pathname = "/";
       return NextResponse.redirect(homeUrl);

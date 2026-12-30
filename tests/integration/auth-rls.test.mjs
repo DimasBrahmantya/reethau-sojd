@@ -82,10 +82,10 @@ async function run() {
     .eq("id", testUserId);
   assert.ifError(nameUpdErr);
 
-  // User CANNOT escalate own role to admin (column privilege + RLS)
+  // User CANNOT escalate own role to superadmin (column privilege + RLS)
   const { error: roleEscalationErr } = await userClient
     .from("profiles")
-    .update({ role: "admin" })
+    .update({ role: "superadmin" })
     .eq("id", testUserId);
   assert.ok(
     roleEscalationErr,

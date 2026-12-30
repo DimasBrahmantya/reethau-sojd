@@ -65,17 +65,17 @@ async function main() {
     {
       id: userId,
       full_name: INITIAL_ADMIN_NAME,
-      role: "admin",
+      role: "superadmin",
     },
     { onConflict: "id" }
   );
 
   if (upsertError) {
-    console.error("Failed to promote user to admin in profiles:", upsertError.message);
+    console.error("Failed to promote user to superadmin in profiles:", upsertError.message);
     process.exit(1);
   }
 
-  console.log(`Profile role confirmed as 'admin' for ${INITIAL_ADMIN_EMAIL}.`);
+  console.log(`Profile role confirmed as 'superadmin' for ${INITIAL_ADMIN_EMAIL}.`);
 }
 
 main();

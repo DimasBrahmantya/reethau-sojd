@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { ReethauLogo } from "@/components/brand/reethau-logo";
+import { canManageUsers, getRoleLabel, isAdminRole } from "@/lib/auth/roles";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 import { cn } from "@/lib/utils/cn";
 import type { AuthenticatedUser } from "@/types/domain";
@@ -77,7 +78,9 @@ function getInitials(name: string): string {
 
 export function DashboardShell({ user, children }: DashboardShellProps) {
   const pathname = usePathname();
-  const isAdmin = user.role === "admin";
+  const isAdmin = isAdminRole(user.role);
+  const showUserManagement = canManageUsers(user.role);
+  const roleLabel = getRoleLabel(user.role);
   const collapsed = useSyncExternalStore(
     subscribeSidebarState,
     getSidebarSnapshot,
@@ -101,7 +104,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
       ];
 
-  const adminNavItems: NavItem[] = isAdmin
+  const adminNavItems: NavItem[] = showUserManagement
     ? [{ href: "/users", label: "User & Role", shortLabel: "User", icon: Users, implemented: true }]
     : [];
 
@@ -310,7 +313,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     {user.fullName}
                   </p>
                   <p className="mt-0.5 truncate text-[11px] font-normal text-white/60">
-                    {isAdmin ? "Administrator" : "Pengguna"}
+                    {roleLabel}
                   </p>
                 </div>
               )}

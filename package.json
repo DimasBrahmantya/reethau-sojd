@@ -12,7 +12,8 @@
     "test:rls": "node --env-file=.env.local tests/integration/auth-rls.test.mjs",
     "test:crud": "node --env-file=.env.local tests/integration/master-data.test.mjs",
     "test:export": "node --env-file=.env.local tests/integration/export-engine.test.mjs",
-    "test:authz": "node --env-file=.env.local tests/integration/authorization.test.mjs"
+    "test:authz": "node --env-file=.env.local tests/integration/authorization.test.mjs",
+    "backup:db": "node --env-file=.env.local scripts/backup-supabase.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",

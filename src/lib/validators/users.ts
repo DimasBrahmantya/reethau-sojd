@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-export const userRoleSchema = z.enum(["admin", "user"]);
+import { USER_ROLES } from "@/lib/auth/roles";
+
+export const userRoleSchema = z.enum(USER_ROLES);
 
 export const createUserSchema = z.object({
   email: z

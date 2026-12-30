@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { isAdminRole, isSuperadmin } from "@/lib/auth/roles";
 import type { AuthenticatedUser } from "@/types/domain";
 import type { UserRole } from "@/types/database";
 
@@ -48,13 +49,28 @@ export async function requireSession(): Promise<AuthenticatedUser> {
 }
 
 /**
- * Verifies that the authenticated user has the 'admin' role.
- * Throws AuthError(403) if not admin.
+ * Verifies that the authenticated user has an admin-level role ('superadmin' or 'admin_od').
+ * Throws AuthError(403) if not authorized.
  */
 export async function requireAdmin(): Promise<AuthenticatedUser> {
   const user = await requireSession();
-  if (user.role !== "admin") {
-    throw new AuthError("Akses ditolak. Hanya Admin yang diizinkan.", 403);
+  if (!isAdminRole(user.role)) {
+    throw new AuthError(
+      "Akses ditolak. Hanya Superadmin atau Admin OD yang diizinkan.",
+      403
+    );
+  }
+  return user;
+}
+
+/**
+ * Verifies that the authenticated user has the 'superadmin' role.
+ * Throws AuthError(403) if not superadmin.
+ */
+export async function requireSuperadmin(): Promise<AuthenticatedUser> {
+  const user = await requireSession();
+  if (!isSuperadmin(user.role)) {
+    throw new AuthError("Akses ditolak. Hanya Superadmin yang diizinkan.", 403);
   }
   return user;
 }
