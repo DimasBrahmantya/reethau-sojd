@@ -38,24 +38,21 @@ export function HcEvidencePreviewDialog({
   evidence,
   onClose,
 }: HcEvidencePreviewDialogProps) {
-  const [signedUrl, setSignedUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    evidenceId: string;
+    url: string | null;
+    error: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!evidence) {
-      setSignedUrl(null);
-      setError(null);
-      setLoading(false);
       return;
     }
 
+    const currentId = evidence.id;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setSignedUrl(null);
 
-    fetch(`/api/hc/evidences/${evidence.id}?format=json&mode=preview`, {
+    fetch(`/api/hc/evidences/${currentId}?format=json&mode=preview`, {
       cache: "no-store",
     })
       .then(async (res) => {
@@ -64,21 +61,23 @@ export function HcEvidencePreviewDialog({
           throw new Error(body.error ?? "Gagal memuat pratinjau file bukti.");
         }
         if (!cancelled) {
-          setSignedUrl(body.url as string);
+          setPreviewState({
+            evidenceId: currentId,
+            url: body.url as string,
+            error: null,
+          });
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Gagal memuat pratinjau file bukti."
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
+          setPreviewState({
+            evidenceId: currentId,
+            url: null,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Gagal memuat pratinjau file bukti.",
+          });
         }
       });
 
@@ -86,6 +85,11 @@ export function HcEvidencePreviewDialog({
       cancelled = true;
     };
   }, [evidence]);
+
+  const isCurrent = Boolean(evidence && previewState?.evidenceId === evidence.id);
+  const loading = Boolean(evidence) && !isCurrent;
+  const signedUrl = isCurrent ? (previewState?.url ?? null) : null;
+  const error = isCurrent ? (previewState?.error ?? null) : null;
 
   const kind = evidence ? getEvidenceKind(evidence.file_type) : "image";
   const downloadHref = evidence

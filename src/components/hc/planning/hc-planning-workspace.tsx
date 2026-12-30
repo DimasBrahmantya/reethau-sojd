@@ -29,6 +29,7 @@ import {
   unlockPlanningYearAction,
   updatePlanningYearAction,
 } from "@/actions/hc-planning";
+import { HcExportButtons } from "@/components/hc/hc-export-buttons";
 import { HcProgramsSection } from "@/components/hc/planning/hc-programs-section";
 import { HcStrategySection } from "@/components/hc/planning/hc-strategy-section";
 import { PageTopbar } from "@/components/layout/page-topbar";
@@ -326,6 +327,17 @@ export function HcPlanningWorkspace({
                   </option>
                 ))}
               </select>
+            )}
+
+            {activeYear && (
+              <HcExportButtons
+                type="annual_work_plan"
+                planningYearId={activeYear.id}
+                pdfLabel="PDF Work Plan"
+                xlsxLabel="Excel Work Plan"
+                onSuccess={(text) => setFeedback({ type: "success", text })}
+                onError={(text) => setFeedback({ type: "error", text })}
+              />
             )}
 
             {isHead && (

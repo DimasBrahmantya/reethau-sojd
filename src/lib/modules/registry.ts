@@ -255,8 +255,7 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
         label: "Monthly & Quarterly",
         shortLabel: "Review KPI",
         icon: LineChart,
-        implemented: false,
-        comingSoonLabel: "Fase 4",
+        implemented: true,
       });
 
       const groups: ModuleNavGroup[] = [
