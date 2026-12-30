@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Check,
-  ChevronsUpDown,
-  LayoutGrid,
+  ChevronDown,
+  ChevronRight,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -18,8 +17,10 @@ import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 import {
   getAccessibleModules,
   getModuleDefinition,
+  getSharedAdminNavGroup,
   type AppModuleDefinition,
   type AppModuleId,
+  type ModuleNavGroup,
   type ModuleNavItem,
 } from "@/lib/modules/registry";
 import { cn } from "@/lib/utils/cn";
@@ -71,219 +72,6 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-interface ModuleSwitcherProps {
-  activeModule: AppModuleDefinition;
-  modules: AppModuleDefinition[];
-  collapsed?: boolean;
-  variant?: "sidebar" | "topbar";
-}
-
-function ModuleSwitcher({
-  activeModule,
-  modules,
-  collapsed = false,
-  variant = "sidebar",
-}: ModuleSwitcherProps) {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleOutsideClick(event: MouseEvent) {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        setOpen(false);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
-  if (modules.length <= 1) {
-    return null;
-  }
-
-  const ActiveIcon = activeModule.icon;
-
-  if (variant === "topbar") {
-    return (
-      <div ref={containerRef} className="relative">
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
-        >
-          <ActiveIcon className="h-3.5 w-3.5 text-primary" />
-          <span>{activeModule.shortName}</span>
-          <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground" />
-        </button>
-
-        {open && (
-          <div
-            role="menu"
-            className="absolute left-0 z-50 mt-1.5 w-60 rounded-xl border border-border bg-card p-1.5 shadow-lg"
-          >
-            <p className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-              Pindah Modul
-            </p>
-            <div className="space-y-0.5">
-              {modules.map((mod) => {
-                const Icon = mod.icon;
-                const isCurrent = mod.id === activeModule.id;
-                return (
-                  <Link
-                    key={mod.id}
-                    href={mod.entryHref}
-                    role="menuitem"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
-                      isCurrent
-                        ? "bg-brand-soft font-semibold text-brand-text"
-                        : "text-foreground hover:bg-secondary"
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{mod.name}</p>
-                      <p className="truncate text-[11px] font-normal text-muted-foreground">
-                        {mod.sidebarSubtitle}
-                      </p>
-                    </div>
-                    {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </Link>
-                );
-              })}
-            </div>
-            <div className="mt-1 border-t border-border pt-1">
-              <Link
-                href="/portal"
-                role="menuitem"
-                onClick={() => setOpen(false)}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Portal Modul
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div
-      ref={containerRef}
-      className={cn("relative", collapsed ? "px-2.5 pt-3" : "px-4 pt-3")}
-    >
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title={
-          collapsed
-            ? `Modul aktif: ${activeModule.name} (Klik untuk ganti modul)`
-            : "Ganti modul aktif"
-        }
-        className={cn(
-          "flex w-full cursor-pointer items-center rounded-lg border border-white/15 bg-white/8 text-left text-white transition-colors hover:bg-white/14",
-          collapsed
-            ? "h-10 justify-center px-0"
-            : "gap-2.5 px-3 py-2"
-        )}
-      >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
-          <ActiveIcon className="h-3.5 w-3.5" />
-        </span>
-        {!collapsed && (
-          <>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-medium tracking-wider text-brand-muted uppercase">
-                Modul Aktif
-              </p>
-              <p className="truncate text-xs font-semibold leading-tight text-white">
-                {activeModule.name}
-              </p>
-            </div>
-            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-white/65" />
-          </>
-        )}
-      </button>
-
-      {open && (
-        <div
-          role="menu"
-          className={cn(
-            "absolute z-50 rounded-xl border border-border bg-card p-1.5 text-foreground shadow-xl",
-            collapsed
-              ? "top-3 left-[calc(100%+6px)] w-60"
-              : "top-[calc(100%+6px)] right-4 left-4"
-          )}
-        >
-          <p className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Pindah Modul
-          </p>
-          <div className="space-y-0.5">
-            {modules.map((mod) => {
-              const Icon = mod.icon;
-              const isCurrent = mod.id === activeModule.id;
-              return (
-                <Link
-                  key={mod.id}
-                  href={mod.entryHref}
-                  role="menuitem"
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
-                    isCurrent
-                      ? "bg-brand-soft font-semibold text-brand-text"
-                      : "text-foreground hover:bg-secondary"
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{mod.name}</p>
-                    <p className="truncate text-[11px] font-normal text-muted-foreground">
-                      {mod.sidebarSubtitle}
-                    </p>
-                  </div>
-                  {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
-                </Link>
-              );
-            })}
-          </div>
-          <div className="mt-1 border-t border-border pt-1">
-            <Link
-              href="/portal"
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Portal Modul
-            </Link>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function DashboardShell({
   user,
   activeModule = "so-jd",
@@ -299,9 +87,17 @@ export function DashboardShell({
   );
 
   const accessibleModules = getAccessibleModules(user);
-  const currentModule = getModuleDefinition(activeModule);
+  const hasMultipleModules = accessibleModules.length > 1;
+  const requestedModule = getModuleDefinition(activeModule);
+  const currentModule = requestedModule.hasAccess(user)
+    ? requestedModule
+    : (accessibleModules[0] ?? requestedModule);
   const navGroups = currentModule.getNavGroups(user);
-  const allNavItems = navGroups.flatMap((group) => group.items);
+  const adminNavGroup = getSharedAdminNavGroup(user);
+  const allNavItems = [
+    ...navGroups.flatMap((group) => group.items),
+    ...(adminNavGroup?.items ?? []),
+  ];
   const roleLabel = currentModule.getUserRoleBadge(user);
   const initials = getInitials(user.fullName);
 
@@ -313,7 +109,7 @@ export function DashboardShell({
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
 
-  function renderSidebarItem(item: ModuleNavItem) {
+  function renderSidebarItem(item: ModuleNavItem, compact = false) {
     const Icon = item.icon;
     const isActive = isNavActive(item);
 
@@ -328,8 +124,9 @@ export function DashboardShell({
               : "Akan tersedia pada fase berikutnya"
           }
           className={cn(
-            "flex h-10 cursor-not-allowed items-center rounded-lg text-sm font-medium text-brand-soft/65",
-            collapsed ? "justify-center px-0" : "gap-2.5 px-3.5"
+            "flex cursor-not-allowed items-center rounded-lg font-medium text-brand-soft/65",
+            compact ? "h-9 text-[13px]" : "h-10 text-sm",
+            collapsed ? "justify-center px-0" : "gap-2.5 px-3"
           )}
         >
           <Icon className="h-4 w-4 shrink-0" />
@@ -357,8 +154,9 @@ export function DashboardShell({
         title={collapsed ? item.label : undefined}
         aria-label={collapsed ? item.label : undefined}
         className={cn(
-          "flex h-10 items-center rounded-lg text-sm font-medium whitespace-nowrap transition-colors",
-          collapsed ? "justify-center px-0" : "gap-2.5 px-3.5",
+          "flex items-center rounded-lg font-medium whitespace-nowrap transition-colors",
+          compact ? "h-9 text-[13px]" : "h-10 text-sm",
+          collapsed ? "justify-center px-0" : "gap-2.5 px-3",
           isActive
             ? "border border-brand-accent/40 bg-primary text-white"
             : "text-brand-soft hover:bg-white/8 hover:text-white"
@@ -367,6 +165,95 @@ export function DashboardShell({
         <Icon className="h-4 w-4 shrink-0" />
         {!collapsed && <span className="truncate">{item.label}</span>}
       </Link>
+    );
+  }
+
+  function renderActiveModuleSubNav(groups: ModuleNavGroup[]) {
+    if (collapsed) {
+      return (
+        <div className="flex flex-col gap-1.5">
+          {groups.map((group, groupIndex) => (
+            <div key={group.title} className="flex flex-col gap-1.5">
+              {groupIndex > 0 && <div className="my-1.5 h-px bg-white/12" />}
+              {group.items.map((item) => renderSidebarItem(item))}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="mt-1.5 ml-3 flex flex-col gap-1 border-l border-white/15 pl-2.5">
+        {groups.map((group, groupIndex) => (
+          <div key={group.title} className={groupIndex > 0 ? "mt-2.5" : undefined}>
+            {groupIndex > 0 && (
+              <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-wider text-brand-muted/85 uppercase">
+                {group.title}
+              </p>
+            )}
+            <div className="flex flex-col gap-1">
+              {group.items.map((item) => renderSidebarItem(item, true))}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  function renderModuleSection(mod: AppModuleDefinition) {
+    const Icon = mod.icon;
+    const isCurrent = mod.id === currentModule.id;
+
+    if (collapsed) {
+      if (isCurrent) {
+        return (
+          <div key={mod.id} className="flex flex-col gap-1.5">
+            {renderActiveModuleSubNav(navGroups)}
+          </div>
+        );
+      }
+
+      return (
+        <Link
+          key={mod.id}
+          href={mod.entryHref}
+          prefetch={hoveredHref === mod.entryHref ? true : undefined}
+          onMouseEnter={() => setHoveredHref(mod.entryHref)}
+          onFocus={() => setHoveredHref(mod.entryHref)}
+          title={`Masuk ke ${mod.name}`}
+          aria-label={`Masuk ke ${mod.name}`}
+          className="flex h-10 items-center justify-center rounded-lg border border-white/15 bg-white/6 text-brand-soft transition-colors hover:bg-white/14 hover:text-white"
+        >
+          <Icon className="h-4 w-4 shrink-0" />
+        </Link>
+      );
+    }
+
+    return (
+      <div key={mod.id}>
+        <Link
+          href={mod.entryHref}
+          prefetch={hoveredHref === mod.entryHref ? true : undefined}
+          onMouseEnter={() => setHoveredHref(mod.entryHref)}
+          onFocus={() => setHoveredHref(mod.entryHref)}
+          className={cn(
+            "flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm font-semibold transition-colors",
+            isCurrent
+              ? "bg-white/12 text-white"
+              : "text-brand-soft/90 hover:bg-white/8 hover:text-white"
+          )}
+        >
+          <Icon className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{mod.name}</span>
+          {isCurrent ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/70" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-white/50" />
+          )}
+        </Link>
+
+        {isCurrent && renderActiveModuleSubNav(navGroups)}
+      </div>
     );
   }
 
@@ -463,15 +350,7 @@ export function DashboardShell({
 
         <div className="h-px w-full bg-white/13" />
 
-        {/* Dropdown Module Switcher (only shown if user has > 1 module) */}
-        <ModuleSwitcher
-          activeModule={currentModule}
-          modules={accessibleModules}
-          collapsed={collapsed}
-          variant="sidebar"
-        />
-
-        {/* Navigation Groups */}
+        {/* Unified Navigation */}
         <nav
           className={cn(
             "flex flex-1 flex-col overflow-y-auto py-4",
@@ -490,22 +369,60 @@ export function DashboardShell({
             </button>
           )}
 
-          {navGroups.map((group, groupIndex) => (
-            <div key={group.title} className={groupIndex > 0 ? "mt-6" : undefined}>
-              {groupIndex > 0 && collapsed ? (
-                <div className="my-3 h-px bg-white/12" />
-              ) : (
-                !collapsed && (
-                  <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
-                    {group.title}
-                  </p>
-                )
+          {hasMultipleModules ? (
+            <div>
+              {!collapsed && (
+                <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+                  MODUL
+                </p>
               )}
-              <div className="flex flex-col gap-1.5">
-                {group.items.map(renderSidebarItem)}
+              <div className="flex flex-col gap-2">
+                {accessibleModules.map((mod, index) => (
+                  <div key={mod.id}>
+                    {collapsed && index > 0 && (
+                      <div className="my-2.5 h-px bg-white/12" />
+                    )}
+                    {renderModuleSection(mod)}
+                  </div>
+                ))}
               </div>
             </div>
-          ))}
+          ) : (
+            navGroups.map((group, groupIndex) => (
+              <div
+                key={group.title}
+                className={groupIndex > 0 ? "mt-6" : undefined}
+              >
+                {groupIndex > 0 && collapsed ? (
+                  <div className="my-3 h-px bg-white/12" />
+                ) : (
+                  !collapsed && (
+                    <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+                      {group.title}
+                    </p>
+                  )
+                )}
+                <div className="flex flex-col gap-1.5">
+                  {group.items.map((item) => renderSidebarItem(item))}
+                </div>
+              </div>
+            ))
+          )}
+
+          {adminNavGroup && (
+            <div className="mt-6">
+              {collapsed ? (
+                <div className="my-3 h-px bg-white/12" />
+              ) : (
+                <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-brand-muted uppercase">
+                  {adminNavGroup.title}
+                </p>
+              )}
+              <div className="flex flex-col gap-1.5">
+                {adminNavGroup.items.map((item) => renderSidebarItem(item))}
+              </div>
+            </div>
+          )}
         </nav>
 
         {/* User Footer — Calm, compact corporate profile bar */}
@@ -558,20 +475,39 @@ export function DashboardShell({
       {/* Tablet & Mobile Top Navigation Bar — 66px #FFFFFF */}
       <header className="sticky top-0 z-30 flex min-h-[66px] flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6 xl:hidden">
         <div className="flex items-center gap-2.5">
-          <Link href={currentModule.entryHref} className="flex items-center gap-2.5">
+          <Link
+            href={currentModule.entryHref}
+            className="flex items-center gap-2.5"
+          >
             <ReethauLogo className="h-8 w-auto" />
             <span className="font-display text-[15px] font-bold tracking-tight text-foreground">
-              {BRANDING_DEFAULTS.companyName}{" "}
-              <span className="hidden font-sans text-xs font-medium text-muted-foreground sm:inline">
-                · {currentModule.shortName}
-              </span>
+              {BRANDING_DEFAULTS.companyName}
             </span>
           </Link>
-          <ModuleSwitcher
-            activeModule={currentModule}
-            modules={accessibleModules}
-            variant="topbar"
-          />
+
+          {hasMultipleModules && (
+            <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+              {accessibleModules.map((mod) => {
+                const Icon = mod.icon;
+                const isCurrent = mod.id === currentModule.id;
+                return (
+                  <Link
+                    key={mod.id}
+                    href={mod.entryHref}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold transition-colors",
+                      isCurrent
+                        ? "bg-primary text-white"
+                        : "text-slate-600 hover:bg-secondary hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{mod.shortName}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <nav className="flex items-center gap-1 overflow-x-auto">

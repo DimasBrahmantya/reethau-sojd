@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AuthError, requireSession } from "@/lib/auth/guard";
-import { hasHcAccess } from "@/lib/auth/roles";
+import { getDefaultHomePath } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import {
   loginSchema,
@@ -57,12 +57,10 @@ export async function loginAction(
       .maybeSingle(),
   ]);
 
-  const destination = hasHcAccess(
+  const destination = getDefaultHomePath(
     profileRes.data?.role,
     hcMemberRes.data?.hc_role
-  )
-    ? "/portal"
-    : "/";
+  );
 
   revalidatePath("/", "layout");
   redirect(destination);

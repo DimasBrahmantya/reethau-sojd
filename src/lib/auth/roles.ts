@@ -159,3 +159,19 @@ export function getHcRoleBadgeClass(hcRole: HcRole | string | null | undefined):
   }
   return "bg-secondary text-muted-foreground";
 }
+
+/**
+ * Default landing path after login:
+ * - Superadmin: `/` (has access to both SO & JD and HC Planning in sidebar)
+ * - Non-superadmin with HC role: `/hc` (direct to HC Planning module)
+ * - Other roles (Admin OD, Leader Approval, User): `/` (direct to SO & JD module)
+ */
+export function getDefaultHomePath(
+  role: UserRole | string | null | undefined,
+  hcRole: HcRole | string | null | undefined
+): string {
+  if (!isSuperadmin(role) && hasHcAccess(role, hcRole)) {
+    return "/hc";
+  }
+  return "/";
+}

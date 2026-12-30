@@ -1,13 +1,22 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ClipboardCheck, Download, FileText, GitFork } from "lucide-react";
 import { requireSession } from "@/lib/auth/guard";
-import { canApproveSoJd, isAdminRole } from "@/lib/auth/roles";
+import {
+  canApproveSoJd,
+  getDefaultHomePath,
+  isAdminRole,
+} from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 
 export default async function DashboardPage() {
   const user = await requireSession();
+  const defaultHome = getDefaultHomePath(user.role, user.hcRole);
+  if (defaultHome !== "/") {
+    redirect(defaultHome);
+  }
   const isAdmin = isAdminRole(user.role);
   const canApprove = canApproveSoJd(user.role);
   const supabase = await createClient();

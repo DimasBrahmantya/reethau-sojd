@@ -70,12 +70,12 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
       "Struktur Organisasi, Jabatan, Data Karyawan, Job Description, Approval, dan Export Dokumen.",
     entryHref: "/",
     icon: Network,
-    hasAccess: () => true,
+    hasAccess: (user) =>
+      isSuperadmin(user.role) || !hasHcAccess(user.role, user.hcRole),
     getUserRoleBadge: (user) => getRoleLabel(user.role),
     getNavGroups: (user) => {
       const isAdmin = isAdminRole(user.role);
       const canApprove = canApproveSoJd(user.role);
-      const showUserManagement = canManageUsers(user.role);
 
       const approvalNavItem: ModuleNavItem = {
         href: "/approvals",
@@ -174,26 +174,7 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
             },
           ];
 
-      const groups: ModuleNavGroup[] = [
-        { title: "MENU UTAMA", items: mainItems },
-      ];
-
-      if (showUserManagement) {
-        groups.push({
-          title: "ADMINISTRASI",
-          items: [
-            {
-              href: "/users",
-              label: "User & Role",
-              shortLabel: "User",
-              icon: Users,
-              implemented: true,
-            },
-          ],
-        });
-      }
-
-      return groups;
+      return [{ title: "MENU UTAMA", items: mainItems }];
     },
   },
   {
@@ -275,6 +256,13 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
           title: "PENGATURAN HC",
           items: [
             {
+              href: "/hc/team",
+              label: "Tim Internal HC",
+              shortLabel: "Tim HC",
+              icon: Users,
+              implemented: true,
+            },
+            {
               href: "/hc/settings",
               label: "Pengaturan & Threshold",
               shortLabel: "Pengaturan",
@@ -289,6 +277,27 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
     },
   },
 ];
+
+export function getSharedAdminNavGroup(
+  user: AuthenticatedUser
+): ModuleNavGroup | null {
+  if (!canManageUsers(user.role)) {
+    return null;
+  }
+
+  return {
+    title: "ADMINISTRASI",
+    items: [
+      {
+        href: "/users",
+        label: "User & Role",
+        shortLabel: "User",
+        icon: Users,
+        implemented: true,
+      },
+    ],
+  };
+}
 
 export function getAccessibleModules(
   user: AuthenticatedUser

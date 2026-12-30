@@ -298,8 +298,8 @@ export async function updateUserHcRoleAction(
     }
 
     revalidatePath("/users");
-    revalidatePath("/portal");
     revalidatePath("/hc");
+    revalidatePath("/", "layout");
     return {
       success: true,
       message:

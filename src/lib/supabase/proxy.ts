@@ -1,6 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { hasHcAccess, isAdminRole, isSuperadmin } from "@/lib/auth/roles";
+import {
+  getDefaultHomePath,
+  hasHcAccess,
+  isAdminRole,
+  isSuperadmin,
+} from "@/lib/auth/roles";
 
 const PUBLIC_PATHS = ["/login"];
 const SUPERADMIN_ONLY_PATHS = ["/users"];
@@ -73,12 +78,10 @@ export async function updateSession(request: NextRequest) {
     ]);
 
     const targetUrl = request.nextUrl.clone();
-    targetUrl.pathname = hasHcAccess(
+    targetUrl.pathname = getDefaultHomePath(
       profileRes.data?.role,
       hcMemberRes.data?.hc_role
-    )
-      ? "/portal"
-      : "/";
+    );
     return NextResponse.redirect(targetUrl);
   }
 
