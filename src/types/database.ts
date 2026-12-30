@@ -1,5 +1,9 @@
 export type UserRole = "superadmin" | "admin_od" | "leader_approval" | "user";
 
+export type ChangeRequestType = "so" | "jd";
+
+export type ChangeRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+
 export type JobDescriptionStatus = "draft" | "active" | "archived";
 
 export type PositionNodeType = "structural" | "assistant";
@@ -300,4 +304,22 @@ export interface CompanySettingsRow {
   standard_hse_clause: string | null;
   updated_at: string;
   updated_by: string | null;
+}
+
+export interface ChangeRequestRow {
+  id: string;
+  request_type: ChangeRequestType;
+  title: string;
+  department_id: string | null;
+  position_id: string | null;
+  description: string;
+  reason: string | null;
+  status: ChangeRequestStatus;
+  submitted_by: string;
+  submitted_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
 }

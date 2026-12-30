@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
-import { isAdminRole, isSuperadmin } from "@/lib/auth/roles";
+import { canApproveSoJd, isAdminRole, isSuperadmin } from "@/lib/auth/roles";
 import type { AuthenticatedUser } from "@/types/domain";
 import type { UserRole } from "@/types/database";
 
@@ -71,6 +71,22 @@ export async function requireSuperadmin(): Promise<AuthenticatedUser> {
   const user = await requireSession();
   if (!isSuperadmin(user.role)) {
     throw new AuthError("Akses ditolak. Hanya Superadmin yang diizinkan.", 403);
+  }
+  return user;
+}
+
+/**
+ * Verifies that the authenticated user can approve SO/JD change requests
+ * ('superadmin', 'admin_od', or 'leader_approval').
+ * Throws AuthError(403) if not authorized.
+ */
+export async function requireApprover(): Promise<AuthenticatedUser> {
+  const user = await requireSession();
+  if (!canApproveSoJd(user.role)) {
+    throw new AuthError(
+      "Akses ditolak. Hanya Leader Approval, Admin OD, atau Superadmin yang dapat memproses persetujuan.",
+      403
+    );
   }
   return user;
 }

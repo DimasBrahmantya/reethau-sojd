@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Download, FileText, GitFork } from "lucide-react";
+import { ClipboardCheck, Download, FileText, GitFork } from "lucide-react";
 import { requireSession } from "@/lib/auth/guard";
-import { isAdminRole } from "@/lib/auth/roles";
+import { canApproveSoJd, isAdminRole } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
@@ -9,6 +9,7 @@ import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 export default async function DashboardPage() {
   const user = await requireSession();
   const isAdmin = isAdminRole(user.role);
+  const canApprove = canApproveSoJd(user.role);
   const supabase = await createClient();
 
   const [departmentsRes, positionsRes, employeesRes, jdsRes] =
@@ -76,6 +77,18 @@ export default async function DashboardPage() {
       linkText: isAdmin ? "Buka Job Description" : "Buka Daftar JD",
       href: "/job-descriptions",
       icon: FileText,
+      comingSoon: false,
+    },
+    {
+      title: canApprove
+        ? "Approval Pengajuan SO / JD"
+        : "Ajukan Perubahan SO / JD",
+      description: canApprove
+        ? "Tinjau, setujui, atau tolak usulan perubahan Struktur Organisasi dan Job Description."
+        : "Ajukan usulan perubahan Struktur Organisasi atau Job Description dan pantau status persetujuannya.",
+      linkText: canApprove ? "Buka Menu Approval" : "Buka Menu Pengajuan",
+      href: "/approvals",
+      icon: ClipboardCheck,
       comingSoon: false,
     },
     {
@@ -223,7 +236,7 @@ export default async function DashboardPage() {
               {isAdmin ? "Akses Cepat" : "Akses Cepat User"}
             </h2>
           </div>
-          <div className="grid gap-5 md:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {quickCards.map((card) => {
               const Icon = card.icon;
               if (card.href) {

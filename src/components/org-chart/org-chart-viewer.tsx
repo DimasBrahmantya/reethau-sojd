@@ -622,8 +622,8 @@ function OrgChartCanvas({
           </div>
         </div>
 
-        {/* Org Chart Canvas — #F1F5F9, border #CBD5E1, rounded-xl per docs/design.md §5.6 */}
-        <div className="relative h-[calc(100vh-250px)] min-h-[540px] w-full overflow-hidden rounded-xl border border-input bg-secondary">
+        {/* Org Chart Canvas — Crisp white background for maximum readability */}
+        <div className="relative h-[calc(100vh-250px)] min-h-[540px] w-full overflow-hidden rounded-xl border border-input bg-white">
           {positions.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-soft text-primary">
@@ -645,6 +645,8 @@ function OrgChartCanvas({
           ) : (
             <>
               <ReactFlow
+                className="bg-white"
+                style={{ backgroundColor: "#FFFFFF", colorScheme: "light" }}
                 nodes={displayNodes}
                 edges={flowEdges}
                 nodeTypes={NODE_TYPES}
@@ -667,6 +669,7 @@ function OrgChartCanvas({
                   gap={20}
                   size={1}
                   color="#CBD5E1"
+                  bgColor="#FFFFFF"
                 />
               </ReactFlow>
 

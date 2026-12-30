@@ -9,6 +9,7 @@
  * Update --brand-primary here to adjust primary brand color globally.
  */
 :root {
+  color-scheme: light;
   --brand-primary: #007941;
   --brand-primary-dark: #004F2A;
   --brand-primary-darker: #003D20;

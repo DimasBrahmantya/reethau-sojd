@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   Briefcase,
   Building2,
+  ClipboardCheck,
   Download,
   FileText,
   GitFork,
@@ -18,7 +19,12 @@ import {
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { ReethauLogo } from "@/components/brand/reethau-logo";
-import { canManageUsers, getRoleLabel, isAdminRole } from "@/lib/auth/roles";
+import {
+  canApproveSoJd,
+  canManageUsers,
+  getRoleLabel,
+  isAdminRole,
+} from "@/lib/auth/roles";
 import { BRANDING_DEFAULTS } from "@/lib/constants/branding";
 import { cn } from "@/lib/utils/cn";
 import type { AuthenticatedUser } from "@/types/domain";
@@ -79,6 +85,7 @@ function getInitials(name: string): string {
 export function DashboardShell({ user, children }: DashboardShellProps) {
   const pathname = usePathname();
   const isAdmin = isAdminRole(user.role);
+  const canApprove = canApproveSoJd(user.role);
   const showUserManagement = canManageUsers(user.role);
   const roleLabel = getRoleLabel(user.role);
   const collapsed = useSyncExternalStore(
@@ -86,6 +93,18 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
     getSidebarSnapshot,
     getSidebarServerSnapshot
   );
+
+  const approvalNavItem: NavItem = {
+    href: "/approvals",
+    label: isAdmin
+      ? "Pengajuan & Approval"
+      : canApprove
+        ? "Approval SO / JD"
+        : "Pengajuan SO / JD",
+    shortLabel: canApprove ? "Approval" : "Pengajuan",
+    icon: ClipboardCheck,
+    implemented: true,
+  };
 
   const mainNavItems: NavItem[] = isAdmin
     ? [
@@ -95,12 +114,14 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         { href: "/employees", label: "Data Karyawan", shortLabel: "Karyawan", icon: IdCard, implemented: true },
         { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
         { href: "/job-descriptions", label: "Job Description", shortLabel: "JD", icon: FileText, implemented: true },
+        approvalNavItem,
         { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
       ]
     : [
         { href: "/", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, implemented: true },
         { href: "/org-chart", label: "Bagan SO", shortLabel: "Bagan SO", icon: GitFork, implemented: true },
         { href: "/job-descriptions", label: "Job Description Aktif", shortLabel: "JD Aktif", icon: FileText, implemented: true },
+        approvalNavItem,
         { href: "/export", label: "Export Dokumen", shortLabel: "Export", icon: Download, implemented: true },
       ];
 
