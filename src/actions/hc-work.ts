@@ -1,14 +1,16 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AuthError, requireHcHead } from "@/lib/auth/guard";
+import { AuthError, requireHcHead, requireHcValidator } from "@/lib/auth/guard";
 import {
   deleteGovernanceRecord,
   GovernanceError,
   saveGovernanceRecord,
   zDate,
   zMonth,
+  zOptDate,
   zOptText,
   zOptUuid,
   zText,
@@ -56,6 +58,7 @@ const workPlanSchema = z.object({
   expected_result: zOptText(),
   success_metric: zOptText(),
   risk_support: zOptText(),
+  is_previous_review: z.boolean().optional().default(false),
   review_actual: zOptText(),
   review_obstacles: zOptText(),
   review_follow_up: zOptText(),
@@ -96,11 +99,92 @@ export async function deleteWorkPlanAction(id: string): Promise<ActionResult> {
   });
 }
 
+const deptWorkPlanHeaderSchema = z.object({
+  department_id: zUuid("Departemen"),
+  month_period: zMonth("Periode"),
+  department_head_id: zOptUuid(),
+  meeting_date: zOptDate(),
+  priorities: zOptText(),
+  support_needed: zOptText(),
+  head_notes: zOptText(),
+  status: z.enum(["draft", "finalized"]).default("draft"),
+});
+
+export async function saveDepartmentWorkPlanHeaderAction(
+  input: Record<string, unknown>
+): Promise<ActionResult> {
+  try {
+    const parsed = deptWorkPlanHeaderSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message ?? "Data konfirmasi work plan tidak valid.",
+      };
+    }
+
+    const admin = createAdminClient();
+    const { data: existing } = await admin
+      .from("hc_department_work_plans")
+      .select("id, status")
+      .eq("department_id", parsed.data.department_id)
+      .eq("month_period", parsed.data.month_period)
+      .maybeSingle();
+
+    const isStatusTransition =
+      parsed.data.status === "finalized" || existing?.status === "finalized";
+    const actor = isStatusTransition
+      ? await requireHcHead()
+      : await requireHcValidator();
+
+    const now = new Date().toISOString();
+    const payload = {
+      department_id: parsed.data.department_id,
+      month_period: parsed.data.month_period,
+      department_head_id: parsed.data.department_head_id,
+      meeting_date: parsed.data.meeting_date,
+      priorities: parsed.data.priorities,
+      support_needed: parsed.data.support_needed,
+      head_notes: parsed.data.head_notes,
+      status: parsed.data.status,
+      finalized_by: parsed.data.status === "finalized" ? actor.id : null,
+      finalized_at: parsed.data.status === "finalized" ? now : null,
+    };
+
+    const { error } = await admin
+      .from("hc_department_work_plans")
+      .upsert(payload, { onConflict: "department_id,month_period" });
+
+    if (error) {
+      return {
+        success: false,
+        error: mapPostgresError(error, "Gagal menyimpan Konfirmasi dan Komitmen."),
+      };
+    }
+
+    revalidateWorkPaths();
+    const message =
+      parsed.data.status === "finalized"
+        ? "Konfirmasi dan Komitmen berhasil difinalisasi."
+        : existing?.status === "finalized"
+          ? "Konfirmasi dan Komitmen dibuka kembali ke Draft."
+          : "Konfirmasi dan Komitmen disimpan sebagai Draft.";
+    return { success: true, message };
+  } catch (err) {
+    if (err instanceof AuthError) return { success: false, error: err.message };
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat menyimpan Konfirmasi dan Komitmen.",
+    };
+  }
+}
+
 // ----------------------------------------------------------------------------
 // Action items
 // ----------------------------------------------------------------------------
 
 const actionItemSchema = z.object({
+  tracker_id: zOptText(40),
+  document_number: zOptText(80),
   title: zText("Judul tindakan", 200),
   description: zOptText(),
   department_id: zUuid("Departemen"),
@@ -117,6 +201,12 @@ const actionItemSchema = z.object({
   escalated_to: zOptText(120),
   escalation_notes: zOptText(),
 });
+
+function generateTrackerId(): string {
+  const year = new Date().getFullYear();
+  const suffix = crypto.randomBytes(2).toString("hex").toUpperCase();
+  return `ACT-${year}-${suffix}`;
+}
 
 export async function saveActionItemAction(
   input: Record<string, unknown>,
@@ -148,6 +238,9 @@ export async function saveActionItemAction(
         completed_at: done ? new Date().toISOString() : null,
         escalated_at: data.escalated_to ? new Date().toISOString() : null,
       };
+      if (!itemId && !data.tracker_id) {
+        extra.tracker_id = generateTrackerId();
+      }
       if (done) extra.progress_pct = 100;
       return extra;
     },

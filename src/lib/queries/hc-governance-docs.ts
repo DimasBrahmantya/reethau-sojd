@@ -9,6 +9,7 @@ import {
   type GovernanceLookups,
 } from "@/lib/hc/governance/lookups";
 import type {
+  GovernanceAttachment,
   GovernanceOption,
   GovernanceRow,
 } from "@/components/hc/governance/types";
@@ -214,8 +215,10 @@ export async function getCultureListData(): Promise<CultureListData> {
 
 export interface CultureDetailData {
   session: GovernanceRow;
+  mediaFiles: GovernanceAttachment[];
   cases: GovernanceRow[];
   commitments: GovernanceRow[];
+  actionItems: GovernanceOption[];
   lookups: GovernanceLookups;
 }
 
@@ -226,29 +229,50 @@ export async function getCultureDetail(id: string): Promise<CultureDetailData> {
   const people = nameMap(lookups.profiles);
   const depts = nameMap(lookups.departments);
 
-  const [sessionRes, casesRes, commitRes] = await Promise.all([
+  const [sessionRes, casesRes, commitRes, actionsRes] = await Promise.all([
     admin.from("hc_culture_sessions").select("*").eq("id", id).maybeSingle(),
     admin.from("hc_culture_cases").select("*").eq("session_id", id).order("sort_order").order("created_at"),
     admin.from("hc_culture_commitments").select("*").eq("session_id", id).order("created_at"),
+    admin.from("hc_action_items").select("id, tracker_id, title").order("created_at", { ascending: false }).limit(200),
   ]);
   if (!sessionRes.data) notFound();
   const s = sessionRes.data;
 
+  const actionItems: GovernanceOption[] = (actionsRes.data ?? []).map((a) => ({
+    value: a.id,
+    label: a.tracker_id ? `${a.tracker_id} — ${a.title}` : a.title,
+  }));
+  const actionMap = nameMap(actionItems);
+  const mediaFiles: GovernanceAttachment[] = Array.isArray(s.media_files)
+    ? (s.media_files as GovernanceAttachment[])
+    : [];
+
   return {
     lookups,
+    mediaFiles,
+    actionItems,
     session: {
       id: s.id,
       title: s.title,
       session_date: s.session_date,
+      month_period: s.month_period,
+      department_id: s.department_id,
+      department_name: s.department_id ? (depts.get(s.department_id) ?? null) : null,
+      organizer_profile_id: s.organizer_profile_id,
+      organizer_name: s.organizer_profile_id ? (people.get(s.organizer_profile_id) ?? null) : null,
+      category: s.category,
+      location: s.location,
       status: s.status,
       culture_value: s.culture_value,
       theme_value: s.theme_value,
+      behavior_focus: s.behavior_focus,
       objective: s.objective,
-      summary: s.summary,
-      location: s.location,
+      participant_group: s.participant_group,
       attendance: s.attendance,
-      department_name: s.department_id ? (depts.get(s.department_id) ?? null) : null,
-      organizer_name: s.organizer_profile_id ? (people.get(s.organizer_profile_id) ?? null) : null,
+      summary: s.summary,
+      good_points: s.good_points,
+      improvement_areas: s.improvement_areas,
+      next_session_topic: s.next_session_topic,
     },
     cases: (casesRes.data ?? []).map((c) => ({
       id: c.id,
@@ -274,6 +298,10 @@ export async function getCultureDetail(id: string): Promise<CultureDetailData> {
       review_date: c.review_date,
       status: c.status,
       notes: c.notes,
+      linked_action_id: c.linked_action_id,
+      linked_action_label: c.linked_action_id
+        ? (actionMap.get(c.linked_action_id) ?? null)
+        : null,
     })),
   };
 }

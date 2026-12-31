@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { WorkPlanWorkspace } from "@/components/hc/governance/work-workspaces";
+import { WorkPlanDocumentWorkspace } from "@/components/hc/governance/work-plan-document-workspace";
 import { AuthError, requireHcMember } from "@/lib/auth/guard";
-import { isHcValidatorAccess } from "@/lib/auth/roles";
+import { isHcHeadAccess, isHcValidatorAccess } from "@/lib/auth/roles";
 import { getWorkPlanData } from "@/lib/queries/hc-governance-work";
 
 export default async function HcWorkPlansPage() {
@@ -15,9 +15,10 @@ export default async function HcWorkPlansPage() {
 
   const data = await getWorkPlanData();
   return (
-    <WorkPlanWorkspace
+    <WorkPlanDocumentWorkspace
       data={data}
       canWrite={isHcValidatorAccess(user.role, user.hcRole)}
+      canFinalize={isHcHeadAccess(user.role, user.hcRole)}
     />
   );
 }

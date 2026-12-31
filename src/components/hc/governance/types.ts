@@ -57,6 +57,16 @@ export interface GovernanceStat {
   tone?: "default" | "green" | "amber" | "red" | "blue";
 }
 
+export interface GovernanceAttachment {
+  id: string;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  uploaded_at: string;
+  uploaded_by: string | null;
+}
+
 export type GovernanceRow = { id: string } & Record<
   string,
   string | number | boolean | null

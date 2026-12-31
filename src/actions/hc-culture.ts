@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { AuthError, requireHcHead, requireHcValidator } from "@/lib/auth/guard";
 import {
   deleteGovernanceRecord,
   saveGovernanceRecord,
@@ -12,6 +13,8 @@ import {
   zText,
   zUuid,
 } from "@/lib/hc/governance/crud";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { mapPostgresError } from "@/lib/utils/postgres-errors";
 import type { ActionResult } from "@/types/action";
 
 function revalidateCulturePaths(sessionId?: string) {
@@ -77,6 +80,70 @@ export async function deleteCultureSessionAction(id: string): Promise<ActionResu
   });
 }
 
+const sessionSectionSchema = sessionSchema.partial().extend({
+  status: z.enum(["draft", "finalized"]).optional(),
+});
+
+/** Saves Section A (Informasi Sesi) or Section D (Evaluasi Singkat Sesi) + Draft/Finalized transitions. */
+export async function saveCultureSessionSectionAction(
+  sessionId: string,
+  input: Record<string, unknown>,
+  sectionLabel: "Informasi Sesi" | "Evaluasi Singkat Sesi"
+): Promise<ActionResult> {
+  try {
+    if (!z.string().uuid().safeParse(sessionId).success) {
+      return { success: false, error: "ID sesi budaya tidak valid." };
+    }
+    const parsed = sessionSectionSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message ?? "Data sesi budaya tidak valid.",
+      };
+    }
+
+    const admin = createAdminClient();
+    const { data: existing } = await admin
+      .from("hc_culture_sessions")
+      .select("id, status")
+      .eq("id", sessionId)
+      .maybeSingle();
+    if (!existing) return { success: false, error: "Sesi budaya tidak ditemukan." };
+
+    const nextStatus = parsed.data.status ?? existing.status;
+    const isTransition = nextStatus === "finalized" || existing.status === "finalized";
+    if (isTransition) {
+      await requireHcHead();
+    } else {
+      await requireHcValidator();
+    }
+
+    const { error } = await admin
+      .from("hc_culture_sessions")
+      .update({ ...parsed.data, status: nextStatus })
+      .eq("id", sessionId);
+
+    if (error) {
+      return {
+        success: false,
+        error: mapPostgresError(error, `Gagal menyimpan ${sectionLabel}.`),
+      };
+    }
+
+    revalidateCulturePaths(sessionId);
+    const message =
+      nextStatus === "finalized"
+        ? `${sectionLabel} berhasil difinalisasi.`
+        : existing.status === "finalized"
+          ? `${sectionLabel} dibuka kembali ke Draft.`
+          : `${sectionLabel} disimpan sebagai Draft.`;
+    return { success: true, message };
+  } catch (err) {
+    if (err instanceof AuthError) return { success: false, error: err.message };
+    return { success: false, error: `Terjadi kesalahan saat menyimpan ${sectionLabel}.` };
+  }
+}
+
 const caseSchema = z.object({
   session_id: zUuid("Sesi"),
   situation: zText("Situasi", 4000),
@@ -129,6 +196,7 @@ const commitmentSchema = z.object({
     error: "Status tidak valid.",
   }),
   notes: zOptText(),
+  linked_action_id: zOptUuid(),
 });
 
 export async function saveCultureCommitmentAction(

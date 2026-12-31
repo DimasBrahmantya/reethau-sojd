@@ -1,5 +1,7 @@
 import { getFileExtension, sanitizeEvidenceFileName } from "@/lib/hc/evidence-rules";
 
+export { sanitizeEvidenceFileName as sanitizeDocumentFileName };
+
 export const HC_DOCUMENTS_BUCKET = "hc-documents";
 export const HC_DOCUMENT_MAX_BYTES = 15 * 1024 * 1024; // 15 MB
 export const HC_DOCUMENT_SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
