@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
   MessageSquareText,
+  PlusCircle,
   Printer,
   RotateCcw,
   Save,
@@ -21,6 +22,7 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  createActionFromCultureCommitmentAction,
   deleteCultureCaseAction,
   deleteCultureCommitmentAction,
   deleteCultureSessionAction,
@@ -678,7 +680,10 @@ export function CultureDetail({
                     onChange={(e) => setCultureValue(e.target.value)}
                   />
                   <datalist id="reethau-culture-values">
-                    {REETHAU_CULTURE_VALUES.map((v) => (
+                    {(data.cultureValues.length > 0
+                      ? data.cultureValues
+                      : REETHAU_CULTURE_VALUES
+                    ).map((v) => (
                       <option key={v} value={v} />
                     ))}
                   </datalist>
@@ -901,6 +906,33 @@ export function CultureDetail({
                 { key: "status", label: "Status", options: toOptions(COMMITMENT_STATUS) },
               ]}
               canWrite={editable}
+              rowActions={(row) =>
+                editable && !row.linked_action_id ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isPending}
+                    className="h-8 px-2 text-xs text-primary hover:bg-secondary"
+                    onClick={() => {
+                      setNotice(null);
+                      startTransition(async () => {
+                        const res = await createActionFromCultureCommitmentAction(
+                          row.id,
+                          sessionId
+                        );
+                        setNotice({
+                          ok: res.success,
+                          text: (res.success ? res.message : res.error) ?? "",
+                        });
+                        if (res.success) router.refresh();
+                      });
+                    }}
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    Buat Action
+                  </Button>
+                ) : null
+              }
               onSave={(values, id) =>
                 saveCultureCommitmentAction({ ...values, session_id: sessionId }, id)
               }

@@ -4,7 +4,8 @@ export type GovernanceFieldType =
   | "number"
   | "date"
   | "month"
-  | "select";
+  | "select"
+  | "multiselect";
 
 export interface GovernanceOption {
   value: string;
@@ -69,7 +70,7 @@ export interface GovernanceAttachment {
 
 export type GovernanceRow = { id: string } & Record<
   string,
-  string | number | boolean | null
+  string | number | boolean | string[] | null
 >;
 
 export const TONE_GREEN = "bg-emerald-50 text-emerald-700 border-emerald-200";

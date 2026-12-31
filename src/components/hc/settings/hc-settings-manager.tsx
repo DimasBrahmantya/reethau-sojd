@@ -19,6 +19,7 @@ import {
   deleteDocumentCategoryAction,
   deleteKpiUnitAction,
   saveDocumentCategoryAction,
+  saveGovernanceSettingsAction,
   saveKpiUnitAction,
 } from "@/actions/hc-config";
 import { updateKpiThresholdsAction } from "@/actions/hc-planning";
@@ -119,6 +120,36 @@ export function HcSettingsManager({ data, configData }: HcSettingsManagerProps) 
   const [isPending, startTransition] = useTransition();
   const { planningYears, activeYear, auditLogs } = data;
   const [activeTab, setActiveTab] = useState<"thresholds" | "master">("thresholds");
+  const [cultureValues, setCultureValues] = useState(
+    configData.settings.cultureValues
+  );
+  const [cultureWeek, setCultureWeek] = useState(
+    configData.settings.cultureSessionWeek
+  );
+  const [kpiReviewWeek, setKpiReviewWeek] = useState(
+    configData.settings.kpiReviewWeek
+  );
+  const [govFeedback, setGovFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  function handleSaveGovSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setGovFeedback(null);
+    startTransition(async () => {
+      const res = await saveGovernanceSettingsAction({
+        culture_values: cultureValues,
+        culture_session_week: cultureWeek,
+        kpi_review_week: kpiReviewWeek,
+      });
+      setGovFeedback({
+        ok: res.success,
+        text: (res.success ? res.message : res.error) ?? "",
+      });
+      if (res.success) router.refresh();
+    });
+  }
 
   const [onTrackMin, setOnTrackMin] = useState(
     activeYear ? String(activeYear.on_track_min_pct) : "100"
@@ -261,6 +292,90 @@ export function HcSettingsManager({ data, configData }: HcSettingsManagerProps) 
 
         {activeTab === "master" ? (
           <div className="space-y-8">
+            <section className="rounded-xl border border-border bg-card p-6">
+              <div className="border-b border-border pb-3">
+                <h2 className="font-display text-base font-bold text-foreground">
+                  Nilai Budaya &amp; Jadwal Rutin Governance
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Daftar nilai budaya Reethau yang tampil di Culture Session serta minggu pelaksanaan rutin bulanan.
+                </p>
+              </div>
+
+              {govFeedback && (
+                <div
+                  role="status"
+                  className={cn(
+                    "mt-4 rounded-md border px-3 py-2 text-xs font-medium",
+                    govFeedback.ok
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : "border-red-200 bg-red-50 text-red-800"
+                  )}
+                >
+                  {govFeedback.text}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveGovSettings} className="mt-4 space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="gov-culture-values">
+                    Daftar Nilai Budaya Reethau (pisahkan dengan koma) *
+                  </Label>
+                  <Input
+                    id="gov-culture-values"
+                    required
+                    value={cultureValues}
+                    onChange={(e) => setCultureValues(e.target.value)}
+                    placeholder="Integrity, Ownership, Collaboration, Excellence, Customer Focus"
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="gov-culture-week">
+                      Minggu Rutin Culture Session
+                    </Label>
+                    <select
+                      id="gov-culture-week"
+                      value={cultureWeek}
+                      onChange={(e) => setCultureWeek(e.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                    >
+                      <option value="1">Minggu ke-1</option>
+                      <option value="2">Minggu ke-2</option>
+                      <option value="3">Minggu ke-3</option>
+                      <option value="4">Minggu ke-4</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="gov-kpi-week">
+                      Minggu Rutin Cross-Dept KPI Review
+                    </Label>
+                    <select
+                      id="gov-kpi-week"
+                      value={kpiReviewWeek}
+                      onChange={(e) => setKpiReviewWeek(e.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                    >
+                      <option value="1">Minggu ke-1</option>
+                      <option value="2">Minggu ke-2</option>
+                      <option value="3">Minggu ke-3</option>
+                      <option value="4">Minggu ke-4</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" disabled={isPending}>
+                    {isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    Simpan Pengaturan Umum
+                  </Button>
+                </div>
+              </form>
+            </section>
+
             <section className="rounded-xl border border-border bg-card p-5">
               <HcResourceWorkspace
                 embedded

@@ -35,12 +35,14 @@ import {
   PLANNING_YEAR_STATUS_CLASSES,
   PLANNING_YEAR_STATUS_LABELS,
 } from "@/lib/hc/planning-rules";
+import type { HcGovernanceOverview } from "@/lib/queries/hc-governance-overview";
 import type { HcDashboardData } from "@/lib/queries/hc-reviews";
 import { cn } from "@/lib/utils/cn";
-import { formatDateId } from "@/lib/utils/format";
+import { formatDateId, formatDateTimeId } from "@/lib/utils/format";
 
 interface HcDashboardViewProps {
   data: HcDashboardData;
+  governanceOverview: HcGovernanceOverview;
   roleBadgeLabel: string;
   roleBadgeClass: string;
   isValidator: boolean;
@@ -49,6 +51,7 @@ interface HcDashboardViewProps {
 
 export function HcDashboardView({
   data,
+  governanceOverview,
   roleBadgeLabel,
   roleBadgeClass,
   isValidator,
@@ -687,6 +690,144 @@ export function HcDashboardView({
             </section>
           </>
         )}
+
+        {/* Governance HC (Monthly Management / MIR) Overview */}
+        <section className="space-y-4 rounded-xl border border-border bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <h3 className="font-display text-sm font-bold text-foreground">
+                Governance HC &amp; Monthly Management
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Ringkasan KPI Departemen, Exception Minggu ke-4, Action Tracker, Dokumen &amp; Budaya Kerja.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs font-semibold">
+              <Link href="/hc/work-plans" className="text-primary hover:underline">
+                Work Plan (01)
+              </Link>
+              <span className="text-border">·</span>
+              <Link href="/hc/culture" className="text-primary hover:underline">
+                Culture (02)
+              </Link>
+              <span className="text-border">·</span>
+              <Link href="/hc/kpi-monitoring" className="text-primary hover:underline">
+                Monitoring KPI (03)
+              </Link>
+              <span className="text-border">·</span>
+              <Link href="/hc/meetings" className="text-primary hover:underline">
+                Meeting W4 (04)
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              href="/hc/kpi-monitoring"
+              className="rounded-lg border border-border bg-background p-4 transition-colors hover:border-primary/40"
+            >
+              <p className="text-xs font-semibold text-muted-foreground">
+                KPI Departemen &amp; Exception
+              </p>
+              <p className="mt-1.5 font-display text-xl font-bold text-foreground">
+                {governanceOverview.kpis.total} KPI
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                <span className="font-semibold text-amber-700">
+                  {governanceOverview.kpis.atRisk} At Risk
+                </span>{" "}
+                ·{" "}
+                <span className="font-semibold text-red-700">
+                  {governanceOverview.kpis.offTrack} Off Track
+                </span>{" "}
+                · {governanceOverview.exceptions.proposed} exception W4
+              </p>
+            </Link>
+
+            <Link
+              href="/hc/action-items"
+              className="rounded-lg border border-border bg-background p-4 transition-colors hover:border-primary/40"
+            >
+              <p className="text-xs font-semibold text-muted-foreground">
+                Action Tracker
+              </p>
+              <p className="mt-1.5 font-display text-xl font-bold text-foreground">
+                {governanceOverview.actions.total} Action
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                <span className="font-semibold text-amber-700">
+                  {governanceOverview.actions.awaitingVerification} tunggu verifikasi
+                </span>{" "}
+                ·{" "}
+                <span className="font-semibold text-red-700">
+                  {governanceOverview.actions.overdue} terlambat
+                </span>
+              </p>
+            </Link>
+
+            <Link
+              href="/hc/documents"
+              className="rounded-lg border border-border bg-background p-4 transition-colors hover:border-primary/40"
+            >
+              <p className="text-xs font-semibold text-muted-foreground">
+                Document Control
+              </p>
+              <p className="mt-1.5 font-display text-xl font-bold text-foreground">
+                {governanceOverview.documents.total} Dokumen
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                <span className="font-semibold text-amber-700">
+                  {governanceOverview.documents.pendingReview} pending review
+                </span>{" "}
+                ·{" "}
+                <span className="font-semibold text-emerald-700">
+                  {governanceOverview.documents.approved} disetujui
+                </span>
+              </p>
+            </Link>
+
+            <Link
+              href="/hc/meetings"
+              className="rounded-lg border border-border bg-background p-4 transition-colors hover:border-primary/40"
+            >
+              <p className="text-xs font-semibold text-muted-foreground">
+                Meeting &amp; Culture Session
+              </p>
+              <p className="mt-1.5 font-display text-xl font-bold text-foreground">
+                {governanceOverview.meetings.total} Rapat · {governanceOverview.culture.total} Sesi
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {governanceOverview.meetings.draftMinutes} notulen draft ·{" "}
+                {governanceOverview.culture.finalized} sesi budaya final
+              </p>
+            </Link>
+          </div>
+
+          <div className="border-t border-border pt-4">
+            <h4 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+              Recent Audit &amp; Activities Governance
+            </h4>
+            {governanceOverview.recentAuditLogs.length === 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Belum ada riwayat approval dokumen, verifikasi action, atau finalisasi dokumen governance.
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y divide-border rounded-lg border border-border bg-background">
+                {governanceOverview.recentAuditLogs.map((log) => (
+                  <li
+                    key={log.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <span className="text-foreground">{log.summary}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {log.actorName} · {formatDateTimeId(log.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

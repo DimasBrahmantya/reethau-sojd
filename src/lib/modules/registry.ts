@@ -278,6 +278,13 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
               implemented: true,
             },
             {
+              href: "/hc/meetings",
+              label: "Meeting & Review W4",
+              shortLabel: "Meeting W4",
+              icon: ClipboardCheck,
+              implemented: true,
+            },
+            {
               href: "/hc/action-items",
               label: "Action Items",
               shortLabel: "Action Items",
@@ -315,8 +322,8 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
             },
             {
               href: "/hc/settings",
-              label: "Threshold KPI",
-              shortLabel: "Threshold KPI",
+              label: "Pengaturan & Master",
+              shortLabel: "Pengaturan",
               icon: Settings,
               implemented: true,
             },

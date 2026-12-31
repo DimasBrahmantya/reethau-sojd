@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthError, requireHcHead, requireHcValidator } from "@/lib/auth/guard";
+import { logGovernanceAudit } from "@/lib/hc/governance/audit";
 import {
   deleteGovernanceRecord,
   GovernanceError,
@@ -164,14 +165,14 @@ export async function archiveDocumentAction(
   documentId: string
 ): Promise<ActionResult> {
   try {
-    await requireHcHead();
+    const actor = await requireHcHead();
     if (!z.string().uuid().safeParse(documentId).success) {
       return { success: false, error: "ID dokumen tidak valid." };
     }
     const admin = createAdminClient();
     const { data: doc } = await admin
       .from("hc_documents")
-      .select("id, status")
+      .select("id, doc_code, title, status")
       .eq("id", documentId)
       .maybeSingle();
     if (!doc) return { success: false, error: "Dokumen tidak ditemukan." };
@@ -190,7 +191,16 @@ export async function archiveDocumentAction(
       };
     }
 
+    await logGovernanceAudit({
+      entityType: "document",
+      entityId: documentId,
+      action: "archived",
+      summary: `Mengarsipkan dokumen ${doc.doc_code} — ${doc.title}.`,
+      actorId: actor.id,
+    });
+
     revalidateDocPaths(documentId);
+    revalidatePath("/hc");
     return { success: true, message: "Dokumen berhasil diarsipkan dan dikunci." };
   } catch (err) {
     if (err instanceof AuthError) return { success: false, error: err.message };
@@ -264,7 +274,7 @@ export async function decideDocumentAction(
     const admin = createAdminClient();
     const { data: doc } = await admin
       .from("hc_documents")
-      .select("id, status, effective_date")
+      .select("id, doc_code, title, status, effective_date")
       .eq("id", documentId)
       .maybeSingle();
     if (!doc) return { success: false, error: "Dokumen tidak ditemukan." };
@@ -306,7 +316,19 @@ export async function decideDocumentAction(
       )
       .eq("id", documentId);
 
+    await logGovernanceAudit({
+      entityType: "document",
+      entityId: documentId,
+      action: decision,
+      summary:
+        decision === "approved"
+          ? `Menyetujui dokumen ${doc.doc_code} (${version.version_number}).`
+          : `Menolak dokumen ${doc.doc_code} (${version.version_number}).`,
+      actorId: actor.id,
+    });
+
     revalidateDocPaths(documentId);
+    revalidatePath("/hc");
     return {
       success: true,
       message: decision === "approved" ? "Dokumen disetujui." : "Dokumen ditolak.",

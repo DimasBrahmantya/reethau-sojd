@@ -102,6 +102,9 @@ function rowValues(
   return Object.fromEntries(
     fields.map((f) => {
       const v = row[f.name];
+      if (f.type === "multiselect") {
+        return [f.name, Array.isArray(v) ? v.join(",") : ""];
+      }
       return [f.name, v == null ? "" : String(v)];
     })
   );
@@ -185,6 +188,15 @@ function exportRowsToCsv(
 
 function formatDetailFieldValue(field: GovernanceField, row: GovernanceRow): string {
   const raw = row[field.name];
+  if (field.type === "multiselect") {
+    const ids = Array.isArray(raw) ? raw : [];
+    if (ids.length === 0) return "-";
+    if (field.options) {
+      const map = new Map(field.options.map((o) => [o.value, o.label]));
+      return ids.map((id) => map.get(id) ?? id).join(", ");
+    }
+    return ids.join(", ");
+  }
   if (raw == null || raw === "") return "-";
   if (field.type === "select" && field.options) {
     const matched = field.options.find((o) => o.value === String(raw));
@@ -310,7 +322,9 @@ export function HcResourceWorkspace({
     const payload: Record<string, unknown> = {};
     for (const field of fields) {
       const raw = (values[field.name] ?? "").trim();
-      if (raw === "") {
+      if (field.type === "multiselect") {
+        payload[field.name] = raw ? raw.split(",").filter(Boolean) : [];
+      } else if (raw === "") {
         payload[field.name] = null;
       } else if (field.type === "number") {
         payload[field.name] = Number(raw);
@@ -673,6 +687,38 @@ export function HcResourceWorkspace({
                         placeholder={field.placeholder}
                         onChange={(e) => set(e.target.value)}
                       />
+                    ) : field.type === "multiselect" ? (
+                      <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-md border border-input bg-background p-2.5">
+                        {(field.options ?? []).length === 0 ? (
+                          <p className="text-xs text-muted-foreground">Tidak ada pilihan.</p>
+                        ) : (
+                          (field.options ?? []).map((o) => {
+                            const selected = (values[field.name] ?? "")
+                              .split(",")
+                              .filter(Boolean);
+                            const checked = selected.includes(o.value);
+                            return (
+                              <label
+                                key={o.value}
+                                className="flex cursor-pointer items-center gap-2 text-xs text-foreground"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const next = checked
+                                      ? selected.filter((id) => id !== o.value)
+                                      : [...selected, o.value];
+                                    set(next.join(","));
+                                  }}
+                                  className="h-3.5 w-3.5 rounded border-input accent-primary"
+                                />
+                                <span>{o.label}</span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
                     ) : field.type === "select" ? (
                       <select
                         {...common}

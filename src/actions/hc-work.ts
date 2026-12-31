@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthError, requireHcHead, requireHcValidator } from "@/lib/auth/guard";
+import { logGovernanceAudit } from "@/lib/hc/governance/audit";
 import {
   deleteGovernanceRecord,
   GovernanceError,
@@ -161,6 +162,19 @@ export async function saveDepartmentWorkPlanHeaderAction(
       };
     }
 
+    if (isStatusTransition) {
+      await logGovernanceAudit({
+        entityType: "work_plan",
+        entityId: existing?.id ?? null,
+        action: parsed.data.status === "finalized" ? "finalized" : "reopened",
+        summary:
+          parsed.data.status === "finalized"
+            ? `Memfinalisasi Monthly Work Plan (${parsed.data.month_period}).`
+            : `Membuka kembali Monthly Work Plan (${parsed.data.month_period}) ke Draft.`,
+        actorId: actor.id,
+      });
+    }
+
     revalidateWorkPaths();
     const message =
       parsed.data.status === "finalized"
@@ -268,7 +282,7 @@ export async function verifyActionItemAction(
     const admin = createAdminClient();
     const { data: item } = await admin
       .from("hc_action_items")
-      .select("id, status, progress_pct")
+      .select("id, tracker_id, title, status, progress_pct")
       .eq("id", id)
       .maybeSingle();
     if (!item) return { success: false, error: "Action item tidak ditemukan." };
@@ -314,6 +328,17 @@ export async function verifyActionItemAction(
         error: mapPostgresError(error, "Gagal memproses verifikasi action item."),
       };
     }
+
+    await logGovernanceAudit({
+      entityType: "action_item",
+      entityId: id,
+      action: decision === "verify" ? "verified" : "verification_rejected",
+      summary:
+        decision === "verify"
+          ? `Memverifikasi Action Item ${item.tracker_id ? `(${item.tracker_id}) ` : ""}${item.title}.`
+          : `Menolak verifikasi Action Item ${item.tracker_id ? `(${item.tracker_id}) ` : ""}${item.title}.`,
+      actorId: actor.id,
+    });
 
     revalidateWorkPaths();
     return {

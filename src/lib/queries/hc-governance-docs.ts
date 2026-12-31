@@ -219,6 +219,7 @@ export interface CultureDetailData {
   cases: GovernanceRow[];
   commitments: GovernanceRow[];
   actionItems: GovernanceOption[];
+  cultureValues: string[];
   lookups: GovernanceLookups;
 }
 
@@ -229,14 +230,24 @@ export async function getCultureDetail(id: string): Promise<CultureDetailData> {
   const people = nameMap(lookups.profiles);
   const depts = nameMap(lookups.departments);
 
-  const [sessionRes, casesRes, commitRes, actionsRes] = await Promise.all([
+  const [sessionRes, casesRes, commitRes, actionsRes, settingRes] = await Promise.all([
     admin.from("hc_culture_sessions").select("*").eq("id", id).maybeSingle(),
     admin.from("hc_culture_cases").select("*").eq("session_id", id).order("sort_order").order("created_at"),
     admin.from("hc_culture_commitments").select("*").eq("session_id", id).order("created_at"),
     admin.from("hc_action_items").select("id, tracker_id, title").order("created_at", { ascending: false }).limit(200),
+    admin.from("hc_governance_settings").select("value").eq("key", "culture_values").maybeSingle(),
   ]);
   if (!sessionRes.data) notFound();
   const s = sessionRes.data;
+
+  const rawCultureValues = String(
+    settingRes.data?.value ??
+      "Integrity, Ownership, Collaboration, Excellence, Customer Focus"
+  );
+  const cultureValues = rawCultureValues
+    .split(",")
+    .map((v: string) => v.trim())
+    .filter(Boolean);
 
   const actionItems: GovernanceOption[] = (actionsRes.data ?? []).map((a) => ({
     value: a.id,
@@ -251,6 +262,7 @@ export async function getCultureDetail(id: string): Promise<CultureDetailData> {
     lookups,
     mediaFiles,
     actionItems,
+    cultureValues,
     session: {
       id: s.id,
       title: s.title,

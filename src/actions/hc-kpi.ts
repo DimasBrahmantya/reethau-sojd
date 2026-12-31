@@ -26,6 +26,7 @@ import type { ActionResult } from "@/types/action";
 function revalidateKpiPaths() {
   revalidatePath("/hc/kpi");
   revalidatePath("/hc/kpi-monitoring");
+  revalidatePath("/hc/meetings");
   revalidatePath("/hc");
 }
 
@@ -225,4 +226,74 @@ async function syncKpiFromLatestEntry(kpiId: string) {
       status: latest?.status ?? null,
     })
     .eq("id", kpiId);
+}
+
+// ----------------------------------------------------------------------------
+// KPI Exceptions (Week-4 Cross-Department Preparation)
+// ----------------------------------------------------------------------------
+
+const kpiExceptionSchema = z.object({
+  kpi_id: zUuid("KPI"),
+  month_period: zMonth("Periode"),
+  related_department_ids: z.array(z.string().uuid()).optional().default([]),
+  required_participant_ids: z.array(z.string().uuid()).optional().default([]),
+  facts: zText("Fakta pendukung", 4000),
+  impact_urgency: zOptText(),
+  attempted_solution: zOptText(),
+  proposed_support: zOptText(),
+  decision_requested: zOptText(),
+  priority: z.enum(["high", "medium", "low"], { error: "Prioritas tidak valid." }).default("high"),
+  status: z
+    .enum(["draft", "proposed", "reviewed", "closed"], {
+      error: "Status exception tidak valid.",
+    })
+    .default("proposed"),
+  evidence_url: zOptText(500),
+  document_id: zOptUuid(),
+});
+
+export async function saveKpiExceptionAction(
+  input: Record<string, unknown>,
+  id: string | null
+): Promise<ActionResult> {
+  return saveGovernanceRecord({
+    table: "hc_kpi_exceptions",
+    schema: kpiExceptionSchema,
+    input,
+    id,
+    entityLabel: "Exception KPI",
+    revalidate: revalidateKpiPaths,
+    insertOnly: (actor) => ({ proposer_profile_id: actor.id }),
+    prepare: async (data) => {
+      const admin = createAdminClient();
+      const [kpiRes, monRes] = await Promise.all([
+        admin
+          .from("hc_kpis")
+          .select("department_id, status")
+          .eq("id", data.kpi_id)
+          .single(),
+        admin
+          .from("hc_kpi_monitoring")
+          .select("id, status")
+          .eq("kpi_id", data.kpi_id)
+          .eq("month_period", data.month_period)
+          .maybeSingle(),
+      ]);
+      if (!kpiRes.data) throw new GovernanceError("KPI tidak ditemukan.");
+      return {
+        department_id: kpiRes.data.department_id,
+        monitoring_id: monRes.data?.id ?? null,
+        status_snapshot: monRes.data?.status ?? kpiRes.data.status ?? null,
+      };
+    },
+  });
+}
+
+export async function deleteKpiExceptionAction(id: string): Promise<ActionResult> {
+  return deleteGovernanceRecord({
+    table: "hc_kpi_exceptions",
+    id,
+    entityLabel: "Exception KPI",
+    revalidate: revalidateKpiPaths,
+  });
 }

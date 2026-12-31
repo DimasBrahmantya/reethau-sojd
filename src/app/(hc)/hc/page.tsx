@@ -8,6 +8,7 @@ import {
   isHcValidatorAccess,
   isSuperadmin,
 } from "@/lib/auth/roles";
+import { getHcGovernanceOverview } from "@/lib/queries/hc-governance-overview";
 import { getHcDashboardData } from "@/lib/queries/hc-reviews";
 
 interface HcDashboardPageProps {
@@ -29,7 +30,10 @@ export default async function HcDashboardPage({
 
   const params = await searchParams;
   const yearId = typeof params.yearId === "string" ? params.yearId : null;
-  const data = await getHcDashboardData(yearId);
+  const [data, governanceOverview] = await Promise.all([
+    getHcDashboardData(yearId),
+    getHcGovernanceOverview(),
+  ]);
 
   const effectiveHcRole = getEffectiveHcRole(user.role, user.hcRole);
   const roleBadgeLabel = isSuperadmin(user.role)
@@ -39,6 +43,7 @@ export default async function HcDashboardPage({
   return (
     <HcDashboardView
       data={data}
+      governanceOverview={governanceOverview}
       roleBadgeLabel={roleBadgeLabel}
       roleBadgeClass={getHcRoleBadgeClass(effectiveHcRole)}
       isValidator={isHcValidatorAccess(user.role, user.hcRole)}

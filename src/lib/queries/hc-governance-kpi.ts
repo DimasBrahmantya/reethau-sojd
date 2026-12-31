@@ -77,6 +77,8 @@ export async function getKpiWorkspaceData(): Promise<KpiWorkspaceData> {
 
 export interface KpiMonitoringData {
   rows: GovernanceRow[];
+  exceptions: GovernanceRow[];
+  documents: GovernanceOption[];
   lookups: GovernanceLookups;
   monthPeriod: string;
 }
@@ -87,17 +89,30 @@ export async function getKpiMonitoringData(
   await requireHcMember();
   const lookups = await getGovernanceLookups();
   const depts = nameMap(lookups.departments);
+  const people = nameMap(lookups.profiles);
   const admin = createAdminClient();
 
-  const [kpiRes, entryRes] = await Promise.all([
+  const [kpiRes, entryRes, excRes, docRes] = await Promise.all([
     admin.from("hc_kpis").select("id, code, name, department_id, unit"),
     admin.from("hc_kpi_monitoring").select("*").eq("month_period", monthPeriod),
+    admin
+      .from("hc_kpi_exceptions")
+      .select("*")
+      .eq("month_period", monthPeriod)
+      .order("created_at", { ascending: false }),
+    admin.from("hc_documents").select("id, doc_code, title").order("doc_code"),
   ]);
   if (kpiRes.error || entryRes.error) {
     throw new Error("Gagal memuat monitoring KPI.");
   }
 
   const kpis = new Map((kpiRes.data ?? []).map((k) => [k.id, k]));
+  const documents: GovernanceOption[] = (docRes.data ?? []).map((d) => ({
+    value: d.id,
+    label: `${d.doc_code} - ${d.title}`,
+  }));
+  const docMap = nameMap(documents);
+
   const rows: GovernanceRow[] = (entryRes.data ?? [])
     .map((e) => {
       const k = kpis.get(e.kpi_id);
@@ -125,5 +140,39 @@ export async function getKpiMonitoringData(
     })
     .sort((a, b) => String(a.kpi_label).localeCompare(String(b.kpi_label)));
 
-  return { rows, lookups, monthPeriod };
+  const exceptions: GovernanceRow[] = (excRes.data ?? []).map((ex) => {
+    const k = kpis.get(ex.kpi_id);
+    const relDepts = Array.isArray(ex.related_department_ids)
+      ? (ex.related_department_ids as string[])
+      : [];
+    const reqParts = Array.isArray(ex.required_participant_ids)
+      ? (ex.required_participant_ids as string[])
+      : [];
+    return {
+      id: ex.id,
+      kpi_id: ex.kpi_id,
+      kpi_label: k ? `${k.code} - ${k.name}` : "-",
+      department_id: ex.department_id,
+      department_name: depts.get(ex.department_id) ?? "-",
+      related_department_ids: relDepts,
+      required_participant_ids: reqParts,
+      month_period: ex.month_period,
+      facts: ex.facts,
+      impact_urgency: ex.impact_urgency,
+      status_snapshot: ex.status_snapshot,
+      attempted_solution: ex.attempted_solution,
+      proposed_support: ex.proposed_support,
+      decision_requested: ex.decision_requested,
+      proposer_name: ex.proposer_profile_id
+        ? (people.get(ex.proposer_profile_id) ?? "-")
+        : "-",
+      priority: ex.priority,
+      status: ex.status,
+      evidence_url: ex.evidence_url,
+      document_id: ex.document_id,
+      document_label: ex.document_id ? (docMap.get(ex.document_id) ?? null) : null,
+    };
+  });
+
+  return { rows, exceptions, documents, lookups, monthPeriod };
 }

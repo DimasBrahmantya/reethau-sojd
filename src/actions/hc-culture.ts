@@ -1,8 +1,10 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthError, requireHcHead, requireHcValidator } from "@/lib/auth/guard";
+import { logGovernanceAudit } from "@/lib/hc/governance/audit";
 import {
   deleteGovernanceRecord,
   saveGovernanceRecord,
@@ -112,11 +114,9 @@ export async function saveCultureSessionSectionAction(
 
     const nextStatus = parsed.data.status ?? existing.status;
     const isTransition = nextStatus === "finalized" || existing.status === "finalized";
-    if (isTransition) {
-      await requireHcHead();
-    } else {
-      await requireHcValidator();
-    }
+    const actor = isTransition
+      ? await requireHcHead()
+      : await requireHcValidator();
 
     const { error } = await admin
       .from("hc_culture_sessions")
@@ -130,7 +130,21 @@ export async function saveCultureSessionSectionAction(
       };
     }
 
+    if (isTransition) {
+      await logGovernanceAudit({
+        entityType: "culture_session",
+        entityId: sessionId,
+        action: nextStatus === "finalized" ? "finalized" : "reopened",
+        summary:
+          nextStatus === "finalized"
+            ? `Memfinalisasi Culture Session (${sectionLabel}).`
+            : `Membuka kembali Culture Session ke Draft (${sectionLabel}).`,
+        actorId: actor.id,
+      });
+    }
+
     revalidateCulturePaths(sessionId);
+    revalidatePath("/hc");
     const message =
       nextStatus === "finalized"
         ? `${sectionLabel} berhasil difinalisasi.`
@@ -224,4 +238,113 @@ export async function deleteCultureCommitmentAction(
     entityLabel: "Komitmen",
     revalidate: () => revalidateCulturePaths(sessionId),
   });
+}
+
+/** 1-click creation of an Action Item directly from a Culture Commitment. */
+export async function createActionFromCultureCommitmentAction(
+  commitmentId: string,
+  sessionId: string
+): Promise<ActionResult> {
+  try {
+    const actor = await requireHcValidator();
+    if (!z.string().uuid().safeParse(commitmentId).success) {
+      return { success: false, error: "ID komitmen tidak valid." };
+    }
+
+    const admin = createAdminClient();
+    const { data: commitment } = await admin
+      .from("hc_culture_commitments")
+      .select("*")
+      .eq("id", commitmentId)
+      .maybeSingle();
+
+    if (!commitment) {
+      return { success: false, error: "Komitmen tidak ditemukan." };
+    }
+    if (commitment.linked_action_id) {
+      return {
+        success: false,
+        error: "Komitmen ini sudah ditautkan ke Action Item.",
+      };
+    }
+
+    let deptId: string | null = commitment.department_id;
+    if (!deptId) {
+      const { data: sess } = await admin
+        .from("hc_culture_sessions")
+        .select("department_id")
+        .eq("id", sessionId)
+        .maybeSingle();
+      deptId = sess?.department_id ?? null;
+    }
+    if (!deptId) {
+      const { data: firstDept } = await admin
+        .from("departments")
+        .select("id")
+        .order("name")
+        .limit(1)
+        .maybeSingle();
+      deptId = firstDept?.id ?? null;
+    }
+    if (!deptId) {
+      return { success: false, error: "Departemen wajib tersedia untuk membuat Action Item." };
+    }
+
+    const trackerId = `ACT-${new Date().getFullYear()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+    const dueDate =
+      commitment.review_date ??
+      new Date(Date.now() + 14 * 86400 * 1000).toISOString().slice(0, 10);
+
+    const { data: created, error: insertError } = await admin
+      .from("hc_action_items")
+      .insert({
+        tracker_id: trackerId,
+        title: String(commitment.action_text).slice(0, 200),
+        description: commitment.notes ?? commitment.target_application,
+        expected_outcome: commitment.evidence_indicator ?? commitment.target_application,
+        department_id: deptId,
+        assignee_profile_id: commitment.pic_profile_id ?? actor.id,
+        due_date: dueDate,
+        priority: "medium",
+        status: "open",
+        progress_pct: 0,
+        created_by: actor.id,
+      })
+      .select("id")
+      .single();
+
+    if (insertError || !created) {
+      return {
+        success: false,
+        error: mapPostgresError(insertError, "Gagal membuat Action Item dari komitmen."),
+      };
+    }
+
+    await admin
+      .from("hc_culture_commitments")
+      .update({ linked_action_id: created.id })
+      .eq("id", commitmentId);
+
+    await logGovernanceAudit({
+      entityType: "action_item",
+      entityId: created.id,
+      action: "created_from_culture_commitment",
+      summary: `Membuat Action Item (${trackerId}) dari komitmen Culture Session.`,
+      actorId: actor.id,
+    });
+
+    revalidateCulturePaths(sessionId);
+    revalidatePath("/hc/action-items");
+    revalidatePath("/hc");
+    return {
+      success: true,
+      message: `Action item (${trackerId}) berhasil dibuat dan ditautkan.`,
+    };
+  } catch (err) {
+    if (err instanceof AuthError) return { success: false, error: err.message };
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat membuat Action Item.",
+    };
+  }
 }
