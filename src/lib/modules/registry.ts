@@ -7,14 +7,18 @@ import {
   CheckSquare,
   ClipboardCheck,
   Download,
+  FileCheck2,
   FileText,
   GitFork,
+  HeartHandshake,
   IdCard,
   LayoutDashboard,
   LineChart,
   ListChecks,
+  ListTodo,
   Network,
   Settings,
+  Target,
   Users,
 } from "lucide-react";
 import {
@@ -249,6 +253,53 @@ export const APP_MODULES: readonly AppModuleDefinition[] = [
 
       const groups: ModuleNavGroup[] = [
         { title: "MODUL HC PLANNING", items: mainItems },
+        {
+          title: "GOVERNANCE HC",
+          items: [
+            {
+              href: "/hc/kpi",
+              label: "KPI Departemen",
+              shortLabel: "KPI",
+              icon: Target,
+              implemented: true,
+            },
+            {
+              href: "/hc/kpi-monitoring",
+              label: "Monitoring KPI Bulanan",
+              shortLabel: "Monitoring",
+              icon: LineChart,
+              implemented: true,
+            },
+            {
+              href: "/hc/work-plans",
+              label: "Rencana Kerja Departemen",
+              shortLabel: "Rencana Kerja",
+              icon: CalendarDays,
+              implemented: true,
+            },
+            {
+              href: "/hc/action-items",
+              label: "Action Items",
+              shortLabel: "Action Items",
+              icon: ListTodo,
+              implemented: true,
+            },
+            {
+              href: "/hc/documents",
+              label: "Dokumen & Approval",
+              shortLabel: "Dokumen",
+              icon: FileCheck2,
+              implemented: true,
+            },
+            {
+              href: "/hc/culture",
+              label: "Budaya Kerja",
+              shortLabel: "Budaya",
+              icon: HeartHandshake,
+              implemented: true,
+            },
+          ],
+        },
       ];
 
       if (isHead) {
