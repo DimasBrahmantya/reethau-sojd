@@ -47,7 +47,14 @@ export function KpiWorkspace({
       type: "select",
       options: lookups.profiles,
     },
-    { name: "unit", label: "Satuan", type: "text", required: true, defaultValue: "%" },
+    {
+      name: "unit",
+      label: "Satuan",
+      type: "select",
+      required: true,
+      options: data.units,
+      defaultValue: data.units[0]?.value ?? "%",
+    },
     {
       name: "period",
       label: "Periode Pengukuran",
@@ -84,6 +91,10 @@ export function KpiWorkspace({
     { name: "notes", label: "Catatan", type: "textarea", wide: true },
   ];
 
+  const onTrackCount = data.rows.filter((r) => r.status === "on_track").length;
+  const atRiskCount = data.rows.filter((r) => r.status === "at_risk").length;
+  const offTrackCount = data.rows.filter((r) => r.status === "off_track").length;
+
   return (
     <HcResourceWorkspace
       title="KPI Departemen"
@@ -92,6 +103,13 @@ export function KpiWorkspace({
       rows={data.rows}
       columns={columns}
       fields={fields}
+      stats={[
+        { label: "Total KPI", value: data.rows.length },
+        { label: "On Track", value: onTrackCount, tone: "green" },
+        { label: "At Risk", value: atRiskCount, tone: "amber" },
+        { label: "Off Track", value: offTrackCount, tone: "red" },
+      ]}
+      exportFileName="hc-kpi-departemen"
       filters={[
         { key: "department_id", label: "Departemen", options: lookups.departments },
         {

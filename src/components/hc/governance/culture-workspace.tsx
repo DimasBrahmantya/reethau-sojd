@@ -92,6 +92,9 @@ export function CultureWorkspace({
     { name: "next_session_topic", label: "Topik Sesi Berikutnya", type: "text", wide: true },
   ];
 
+  const draftCount = data.rows.filter((r) => r.status === "draft").length;
+  const finalizedCount = data.rows.filter((r) => r.status === "finalized").length;
+
   return (
     <HcResourceWorkspace
       title="Budaya Kerja"
@@ -100,6 +103,12 @@ export function CultureWorkspace({
       rows={data.rows}
       columns={columns}
       fields={fields}
+      stats={[
+        { label: "Total Sesi", value: data.rows.length },
+        { label: "Draft", value: draftCount, tone: "amber" },
+        { label: "Final", value: finalizedCount, tone: "green" },
+      ]}
+      exportFileName="hc-sesi-budaya"
       filters={[
         { key: "status", label: "Status", options: toOptions(SESSION_STATUS) },
         { key: "department_id", label: "Departemen", options: lookups.departments },

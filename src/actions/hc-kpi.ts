@@ -102,6 +102,12 @@ const monitoringSchema = z.object({
   month_period: zMonth("Periode"),
   target_value: zOptNumber(),
   actual_value: zOptNumber(),
+  data_status: z
+    .enum(["recorded", "not_due", "no_data"], {
+      error: "Status data tidak valid.",
+    })
+    .nullable()
+    .optional(),
   review_date: zOptDate(),
   root_cause: zOptText(),
   risk: zOptText(),
@@ -131,9 +137,21 @@ export async function saveKpiMonitoringAction(
       if (!kpi) throw new GovernanceError("KPI tidak ditemukan.");
 
       const target = data.target_value ?? Number(kpi.target_value);
+      const resolvedDataStatus =
+        data.data_status ?? (data.actual_value == null ? "no_data" : "recorded");
+
+      if (resolvedDataStatus === "recorded" && data.actual_value == null) {
+        throw new GovernanceError(
+          "Nilai aktual wajib diisi jika status data Tercatat."
+        );
+      }
+
+      const effectiveActual =
+        resolvedDataStatus === "recorded" ? data.actual_value : null;
+
       const c = computeKpi(
         target,
-        data.actual_value,
+        effectiveActual,
         kpi.direction as KpiDirection,
         Number(kpi.on_track_threshold),
         Number(kpi.at_risk_threshold)
@@ -148,10 +166,11 @@ export async function saveKpiMonitoringAction(
 
       return {
         target_value: target,
+        actual_value: effectiveActual,
         gap_value: c.gap,
         achievement_pct: c.achievementPct,
         status: c.status,
-        data_status: data.actual_value == null ? "no_data" : "recorded",
+        data_status: resolvedDataStatus,
         trend: computeTrend(
           c.achievementPct,
           prev?.achievement_pct == null ? null : Number(prev.achievement_pct)

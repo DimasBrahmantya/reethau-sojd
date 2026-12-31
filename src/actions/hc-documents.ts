@@ -45,7 +45,19 @@ export async function saveDocumentAction(
     id,
     entityLabel: "Dokumen",
     revalidate: () => revalidateDocPaths(id ?? undefined),
-    prepare: (data) => {
+    prepare: async (data, { id: docId }) => {
+      if (docId) {
+        const { data: existing } = await createAdminClient()
+          .from("hc_documents")
+          .select("status")
+          .eq("id", docId)
+          .maybeSingle();
+        if (existing?.status === "archived") {
+          throw new GovernanceError(
+            "Dokumen yang sudah diarsipkan terkunci dan tidak dapat diubah."
+          );
+        }
+      }
       if (data.effective_date && data.expiry_date && data.expiry_date < data.effective_date) {
         throw new GovernanceError("Tanggal kedaluwarsa tidak boleh sebelum tanggal berlaku.");
       }
@@ -55,6 +67,17 @@ export async function saveDocumentAction(
 }
 
 export async function deleteDocumentAction(id: string): Promise<ActionResult> {
+  const { data: existing } = await createAdminClient()
+    .from("hc_documents")
+    .select("status")
+    .eq("id", id)
+    .maybeSingle();
+  if (existing?.status === "archived") {
+    return {
+      success: false,
+      error: "Dokumen yang sudah diarsipkan tidak dapat dihapus.",
+    };
+  }
   return deleteGovernanceRecord({
     table: "hc_documents",
     id,
@@ -107,12 +130,72 @@ export async function deleteDocumentVersionAction(
   id: string,
   documentId: string
 ): Promise<ActionResult> {
+  const admin = createAdminClient();
+  const [verRes, docRes] = await Promise.all([
+    admin
+      .from("hc_document_versions")
+      .select("approved_at")
+      .eq("id", id)
+      .maybeSingle(),
+    admin.from("hc_documents").select("status").eq("id", documentId).maybeSingle(),
+  ]);
+  if (docRes.data?.status === "archived") {
+    return {
+      success: false,
+      error: "Dokumen yang sudah diarsipkan terkunci.",
+    };
+  }
+  if (verRes.data?.approved_at) {
+    return {
+      success: false,
+      error: "Versi yang sudah disetujui tidak dapat dihapus (append-only).",
+    };
+  }
   return deleteGovernanceRecord({
     table: "hc_document_versions",
     id,
     entityLabel: "Versi dokumen",
     revalidate: () => revalidateDocPaths(documentId),
   });
+}
+
+/** HC Head archives a document, locking it from further edits or version uploads. */
+export async function archiveDocumentAction(
+  documentId: string
+): Promise<ActionResult> {
+  try {
+    await requireHcHead();
+    if (!z.string().uuid().safeParse(documentId).success) {
+      return { success: false, error: "ID dokumen tidak valid." };
+    }
+    const admin = createAdminClient();
+    const { data: doc } = await admin
+      .from("hc_documents")
+      .select("id, status")
+      .eq("id", documentId)
+      .maybeSingle();
+    if (!doc) return { success: false, error: "Dokumen tidak ditemukan." };
+    if (doc.status === "archived") {
+      return { success: false, error: "Dokumen sudah berstatus diarsipkan." };
+    }
+
+    const { error } = await admin
+      .from("hc_documents")
+      .update({ status: "archived" })
+      .eq("id", documentId);
+    if (error) {
+      return {
+        success: false,
+        error: mapPostgresError(error, "Gagal mengarsipkan dokumen."),
+      };
+    }
+
+    revalidateDocPaths(documentId);
+    return { success: true, message: "Dokumen berhasil diarsipkan dan dikunci." };
+  } catch (err) {
+    if (err instanceof AuthError) return { success: false, error: err.message };
+    return { success: false, error: "Terjadi kesalahan saat mengarsipkan dokumen." };
+  }
 }
 
 async function latestVersion(documentId: string) {

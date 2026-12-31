@@ -82,3 +82,15 @@ export const KPI_DIRECTION_OPTIONS = [
   { value: "higher_better", label: "Semakin tinggi semakin baik" },
   { value: "lower_better", label: "Semakin rendah semakin baik" },
 ];
+
+export const KPI_DATA_STATUS_TONES = {
+  recorded: { label: "Tercatat", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  not_due: { label: "Belum Jatuh Tempo", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  no_data: { label: "Data Belum Tersedia", className: "bg-slate-100 text-slate-600 border-slate-200" },
+} as const;
+
+export const KPI_DATA_STATUS_OPTIONS = [
+  { value: "recorded", label: "Tercatat" },
+  { value: "not_due", label: "Belum Jatuh Tempo" },
+  { value: "no_data", label: "Data Belum Tersedia" },
+];

@@ -7,26 +7,48 @@ import {
   nameMap,
   type GovernanceLookups,
 } from "@/lib/hc/governance/lookups";
-import type { GovernanceRow } from "@/components/hc/governance/types";
+import type {
+  GovernanceOption,
+  GovernanceRow,
+} from "@/components/hc/governance/types";
 
 export interface KpiWorkspaceData {
   rows: GovernanceRow[];
   lookups: GovernanceLookups;
+  units: GovernanceOption[];
 }
 
 export async function getKpiWorkspaceData(): Promise<KpiWorkspaceData> {
   await requireHcMember();
-  const lookups = await getGovernanceLookups();
+  const admin = createAdminClient();
+  const [lookups, kpiRes, unitRes] = await Promise.all([
+    getGovernanceLookups(),
+    admin.from("hc_kpis").select("*").order("code"),
+    admin
+      .from("hc_kpi_units")
+      .select("name, symbol")
+      .eq("is_active", true)
+      .order("name"),
+  ]);
+  if (kpiRes.error) throw new Error("Gagal memuat data KPI.");
   const depts = nameMap(lookups.departments);
   const people = nameMap(lookups.profiles);
+  const data = kpiRes.data ?? [];
 
-  const { data, error } = await createAdminClient()
-    .from("hc_kpis")
-    .select("*")
-    .order("code");
-  if (error) throw new Error("Gagal memuat data KPI.");
+  const unitMap = new Map<string, GovernanceOption>();
+  for (const u of unitRes.data ?? []) {
+    const val = (u.symbol?.trim() || u.name.trim());
+    const label = u.symbol?.trim() ? `${u.name} (${u.symbol.trim()})` : u.name;
+    if (!unitMap.has(val)) unitMap.set(val, { value: val, label });
+  }
+  for (const k of data) {
+    if (k.unit && !unitMap.has(k.unit)) {
+      unitMap.set(k.unit, { value: k.unit, label: k.unit });
+    }
+  }
+  const units = [...unitMap.values()];
 
-  const rows: GovernanceRow[] = (data ?? []).map((k) => ({
+  const rows: GovernanceRow[] = data.map((k) => ({
     id: k.id,
     code: k.code,
     name: k.name,
@@ -50,7 +72,7 @@ export async function getKpiWorkspaceData(): Promise<KpiWorkspaceData> {
     notes: k.notes,
   }));
 
-  return { rows, lookups };
+  return { rows, lookups, units };
 }
 
 export interface KpiMonitoringData {
@@ -90,6 +112,7 @@ export async function getKpiMonitoringData(
         actual_value: e.actual_value == null ? null : Number(e.actual_value),
         gap_value: e.gap_value == null ? null : Number(e.gap_value),
         achievement_pct: e.achievement_pct == null ? null : Number(e.achievement_pct),
+        data_status: e.data_status,
         status: e.status,
         trend: e.trend,
         review_date: e.review_date,

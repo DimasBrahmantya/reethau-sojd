@@ -119,6 +119,8 @@ export async function getActionItemData(): Promise<ActionItemData> {
     escalated_to: a.escalated_to,
     escalation_notes: a.escalation_notes,
     verification_notes: a.verification_notes,
+    verified_by_name: a.verified_by ? (people.get(a.verified_by) ?? "-") : null,
+    verified_at: a.verified_at,
   }));
 
   return { rows, lookups, workPlans };

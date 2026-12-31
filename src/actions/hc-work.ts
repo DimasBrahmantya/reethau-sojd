@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { AuthError, requireHcHead } from "@/lib/auth/guard";
 import {
   deleteGovernanceRecord,
   GovernanceError,
@@ -13,6 +14,8 @@ import {
   zText,
   zUuid,
 } from "@/lib/hc/governance/crud";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { mapPostgresError } from "@/lib/utils/postgres-errors";
 import type { ActionResult } from "@/types/action";
 
 const priority = z.enum(["high", "medium", "low"], { error: "Prioritas tidak valid." });
@@ -104,7 +107,7 @@ const actionItemSchema = z.object({
   assignee_profile_id: zUuid("Penanggung jawab"),
   due_date: zDate("Tenggat"),
   priority,
-  status: z.enum(["open", "in_progress", "completed", "blocked", "verified"], {
+  status: z.enum(["open", "in_progress", "completed", "blocked"], {
     error: "Status tidak valid.",
   }),
   progress_pct: pct,
@@ -113,7 +116,6 @@ const actionItemSchema = z.object({
   expected_outcome: zOptText(),
   escalated_to: zOptText(120),
   escalation_notes: zOptText(),
-  verification_notes: zOptText(),
 });
 
 export async function saveActionItemAction(
@@ -128,25 +130,127 @@ export async function saveActionItemAction(
     entityLabel: "Action item",
     revalidate: revalidateWorkPaths,
     insertOnly: (actor) => ({ created_by: actor.id }),
-    prepare: (data, { actor }) => {
-      const done = data.status === "completed" || data.status === "verified";
+    prepare: async (data, { id: itemId }) => {
+      if (itemId) {
+        const { data: existing } = await createAdminClient()
+          .from("hc_action_items")
+          .select("status")
+          .eq("id", itemId)
+          .maybeSingle();
+        if (existing?.status === "verified") {
+          throw new GovernanceError(
+            "Action item yang sudah terverifikasi terkunci. Tolak verifikasi terlebih dahulu jika perlu diubah."
+          );
+        }
+      }
+      const done = data.status === "completed";
       const extra: Record<string, unknown> = {
         completed_at: done ? new Date().toISOString() : null,
-        verified_at: null,
-        verified_by: null,
         escalated_at: data.escalated_to ? new Date().toISOString() : null,
       };
       if (done) extra.progress_pct = 100;
-      if (data.status === "verified") {
-        extra.verified_at = new Date().toISOString();
-        extra.verified_by = actor.id;
-      }
       return extra;
     },
   });
 }
 
+export async function verifyActionItemAction(
+  id: string,
+  decision: "verify" | "reject",
+  notes: string | null
+): Promise<ActionResult> {
+  try {
+    const actor = await requireHcHead();
+    if (!z.string().uuid().safeParse(id).success) {
+      return { success: false, error: "ID action item tidak valid." };
+    }
+    const trimmed = notes?.trim() || null;
+    if (decision === "reject" && !trimmed) {
+      return {
+        success: false,
+        error: "Catatan wajib diisi saat menolak verifikasi.",
+      };
+    }
+
+    const admin = createAdminClient();
+    const { data: item } = await admin
+      .from("hc_action_items")
+      .select("id, status, progress_pct")
+      .eq("id", id)
+      .maybeSingle();
+    if (!item) return { success: false, error: "Action item tidak ditemukan." };
+
+    if (decision === "verify" && item.status !== "completed") {
+      return {
+        success: false,
+        error: "Hanya action item berstatus Selesai yang dapat diverifikasi.",
+      };
+    }
+    if (decision === "reject" && item.status !== "completed" && item.status !== "verified") {
+      return {
+        success: false,
+        error: "Hanya action item Selesai atau Terverifikasi yang dapat ditolak verifikasinya.",
+      };
+    }
+
+    const now = new Date().toISOString();
+    const patch =
+      decision === "verify"
+        ? {
+            status: "verified",
+            progress_pct: 100,
+            verified_at: now,
+            verified_by: actor.id,
+            verification_notes: trimmed,
+          }
+        : {
+            status: "in_progress",
+            completed_at: null,
+            verified_at: null,
+            verified_by: null,
+            verification_notes: trimmed,
+          };
+
+    const { error } = await admin
+      .from("hc_action_items")
+      .update(patch)
+      .eq("id", id);
+    if (error) {
+      return {
+        success: false,
+        error: mapPostgresError(error, "Gagal memproses verifikasi action item."),
+      };
+    }
+
+    revalidateWorkPaths();
+    return {
+      success: true,
+      message:
+        decision === "verify"
+          ? "Action item berhasil diverifikasi."
+          : "Verifikasi ditolak; status dikembalikan ke Berjalan.",
+    };
+  } catch (err) {
+    if (err instanceof AuthError) return { success: false, error: err.message };
+    return {
+      success: false,
+      error: "Terjadi kesalahan saat memproses verifikasi.",
+    };
+  }
+}
+
 export async function deleteActionItemAction(id: string): Promise<ActionResult> {
+  const { data: existing } = await createAdminClient()
+    .from("hc_action_items")
+    .select("status")
+    .eq("id", id)
+    .maybeSingle();
+  if (existing?.status === "verified") {
+    return {
+      success: false,
+      error: "Action item yang sudah terverifikasi tidak dapat dihapus.",
+    };
+  }
   return deleteGovernanceRecord({
     table: "hc_action_items",
     id,

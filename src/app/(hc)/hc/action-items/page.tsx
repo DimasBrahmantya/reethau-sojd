@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { ActionItemWorkspace } from "@/components/hc/governance/work-workspaces";
 import { AuthError, requireHcMember } from "@/lib/auth/guard";
-import { isHcValidatorAccess } from "@/lib/auth/roles";
+import { isHcHeadAccess, isHcValidatorAccess } from "@/lib/auth/roles";
 import { getActionItemData } from "@/lib/queries/hc-governance-work";
 
 export default async function HcActionItemsPage() {
@@ -18,6 +18,7 @@ export default async function HcActionItemsPage() {
     <ActionItemWorkspace
       data={data}
       canWrite={isHcValidatorAccess(user.role, user.hcRole)}
+      canVerify={isHcHeadAccess(user.role, user.hcRole)}
     />
   );
 }

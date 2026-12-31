@@ -72,6 +72,12 @@ export async function POST(request: Request) {
     if (docError || !doc) {
       return NextResponse.json({ error: "Dokumen tidak ditemukan." }, { status: 404 });
     }
+    if (doc.status === "archived") {
+      return NextResponse.json(
+        { error: "Dokumen yang sudah diarsipkan terkunci dan tidak dapat ditambah versi baru." },
+        { status: 409 }
+      );
+    }
 
     let storagePath: string | null = null;
     let fileName: string | null = null;

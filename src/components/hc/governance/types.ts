@@ -50,6 +50,13 @@ export interface GovernanceFilter {
   options: GovernanceOption[];
 }
 
+export interface GovernanceStat {
+  label: string;
+  value: string | number;
+  hint?: string;
+  tone?: "default" | "green" | "amber" | "red" | "blue";
+}
+
 export type GovernanceRow = { id: string } & Record<
   string,
   string | number | boolean | null

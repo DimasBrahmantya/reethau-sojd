@@ -1,4 +1,4 @@
--- HC Governance extension: department KPI monitoring, work plans, action items,
+iya-- HC Governance extension: department KPI monitoring, work plans, action items,
 -- document control (versions + approvals) and culture sessions.
 -- Merged from the legacy Prisma "reethaumir" database into the HC module.
 -- All tables are prefixed `hc_`; read access = any HC member, write = HC validator.

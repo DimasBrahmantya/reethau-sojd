@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { HcSettingsManager } from "@/components/hc/settings/hc-settings-manager";
 import { AuthError, requireHcHead } from "@/lib/auth/guard";
+import { getHcGovernanceConfigData } from "@/lib/queries/hc-governance-config";
 import { getHcSettingsData } from "@/lib/queries/hc-planning";
 
 interface HcSettingsPageProps {
@@ -21,7 +22,10 @@ export default async function HcSettingsPage({
 
   const params = await searchParams;
   const yearId = typeof params.yearId === "string" ? params.yearId : null;
-  const data = await getHcSettingsData(yearId);
+  const [data, configData] = await Promise.all([
+    getHcSettingsData(yearId),
+    getHcGovernanceConfigData(),
+  ]);
 
-  return <HcSettingsManager data={data} />;
+  return <HcSettingsManager data={data} configData={configData} />;
 }

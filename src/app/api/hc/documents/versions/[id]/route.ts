@@ -92,12 +92,32 @@ export async function DELETE(
     const admin = createAdminClient();
     const { data: version, error } = await admin
       .from("hc_document_versions")
-      .select("id, document_id, storage_path")
+      .select("id, document_id, storage_path, approved_at")
       .eq("id", id)
       .maybeSingle();
 
     if (error || !version) {
       return NextResponse.json({ error: "Versi dokumen tidak ditemukan." }, { status: 404 });
+    }
+
+    if (version.approved_at) {
+      return NextResponse.json(
+        { error: "Versi yang sudah disetujui tidak dapat dihapus (append-only)." },
+        { status: 409 }
+      );
+    }
+
+    const { data: parentDoc } = await admin
+      .from("hc_documents")
+      .select("status")
+      .eq("id", version.document_id)
+      .maybeSingle();
+
+    if (parentDoc?.status === "archived") {
+      return NextResponse.json(
+        { error: "Dokumen yang sudah diarsipkan terkunci dan versinya tidak dapat dihapus." },
+        { status: 409 }
+      );
     }
 
     if (version.storage_path) {

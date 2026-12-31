@@ -6,7 +6,12 @@ import {
   saveKpiMonitoringAction,
 } from "@/actions/hc-kpi";
 import type { KpiMonitoringData } from "@/lib/queries/hc-governance-kpi";
-import { KPI_HEALTH_TONES, KPI_TREND_TONES } from "@/lib/hc/governance/kpi-rules";
+import {
+  KPI_DATA_STATUS_OPTIONS,
+  KPI_DATA_STATUS_TONES,
+  KPI_HEALTH_TONES,
+  KPI_TREND_TONES,
+} from "@/lib/hc/governance/kpi-rules";
 import { HcResourceWorkspace } from "./resource-workspace";
 import type { GovernanceColumn, GovernanceField } from "./types";
 
@@ -23,6 +28,7 @@ export function KpiMonitoringWorkspace({
   const columns: GovernanceColumn[] = [
     { key: "kpi_label", label: "KPI", className: "min-w-[220px]" },
     { key: "department_name", label: "Departemen" },
+    { key: "data_status", label: "Status Data", kind: "badge", tones: KPI_DATA_STATUS_TONES },
     { key: "target_value", label: "Target", kind: "number" },
     { key: "actual_value", label: "Aktual", kind: "number" },
     { key: "gap_value", label: "Gap", kind: "number" },
@@ -49,6 +55,14 @@ export function KpiMonitoringWorkspace({
       required: true,
       defaultValue: monthPeriod,
     },
+    {
+      name: "data_status",
+      label: "Status Data",
+      type: "select",
+      required: true,
+      options: KPI_DATA_STATUS_OPTIONS,
+      defaultValue: "recorded",
+    },
     { name: "review_date", label: "Tanggal Review", type: "date" },
     {
       name: "target_value",
@@ -56,13 +70,22 @@ export function KpiMonitoringWorkspace({
       type: "number",
       placeholder: "Kosongkan = target master KPI",
     },
-    { name: "actual_value", label: "Aktual", type: "number" },
+    {
+      name: "actual_value",
+      label: "Aktual",
+      type: "number",
+      placeholder: "Wajib diisi jika Status Data = Tercatat",
+    },
     { name: "root_cause", label: "Akar Masalah", type: "textarea", wide: true },
     { name: "risk", label: "Risiko", type: "textarea" },
     { name: "impact", label: "Dampak", type: "textarea" },
     { name: "next_action", label: "Tindak Lanjut", type: "textarea", wide: true },
     { name: "notes", label: "Catatan", type: "textarea", wide: true },
   ];
+
+  const onTrackCount = data.rows.filter((r) => r.status === "on_track").length;
+  const atRiskCount = data.rows.filter((r) => r.status === "at_risk").length;
+  const offTrackCount = data.rows.filter((r) => r.status === "off_track").length;
 
   return (
     <HcResourceWorkspace
@@ -72,11 +95,23 @@ export function KpiMonitoringWorkspace({
       rows={data.rows}
       columns={columns}
       fields={fields}
+      stats={[
+        { label: `Total (${monthPeriod})`, value: data.rows.length },
+        { label: "On Track", value: onTrackCount, tone: "green" },
+        { label: "At Risk", value: atRiskCount, tone: "amber" },
+        { label: "Off Track", value: offTrackCount, tone: "red" },
+      ]}
+      exportFileName={`hc-kpi-monitoring-${monthPeriod}`}
       filters={[
         {
           key: "department_name",
           label: "Departemen",
           options: lookups.departments.map((d) => ({ value: d.label, label: d.label })),
+        },
+        {
+          key: "data_status",
+          label: "Status Data",
+          options: KPI_DATA_STATUS_OPTIONS,
         },
       ]}
       canWrite={canWrite}

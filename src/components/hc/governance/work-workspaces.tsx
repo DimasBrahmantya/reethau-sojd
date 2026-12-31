@@ -1,11 +1,26 @@
 "use client";
 
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import {
   deleteActionItemAction,
   deleteWorkPlanAction,
   saveActionItemAction,
   saveWorkPlanAction,
+  verifyActionItemAction,
 } from "@/actions/hc-work";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import type {
   ActionItemData,
   WorkPlanData,
@@ -20,6 +35,7 @@ import {
   type GovernanceColumn,
   type GovernanceField,
   type GovernanceOption,
+  type GovernanceRow,
   type GovernanceTone,
 } from "./types";
 
@@ -47,9 +63,16 @@ const ACTION_STATUS: Record<string, GovernanceTone> = {
   open: { label: "Open", className: TONE_GRAY },
   in_progress: { label: "Berjalan", className: TONE_BLUE },
   blocked: { label: "Terblokir", className: TONE_RED },
-  completed: { label: "Selesai", className: TONE_GREEN },
+  completed: { label: "Selesai", className: TONE_AMBER },
   verified: { label: "Terverifikasi", className: TONE_GREEN },
 };
+
+const EDITABLE_ACTION_STATUS_OPTIONS: GovernanceOption[] = [
+  { value: "open", label: "Open" },
+  { value: "in_progress", label: "Berjalan" },
+  { value: "blocked", label: "Terblokir" },
+  { value: "completed", label: "Selesai" },
+];
 
 function toOptions(tones: Record<string, GovernanceTone>): GovernanceOption[] {
   return Object.entries(tones).map(([value, t]) => ({ value, label: t.label }));
@@ -124,6 +147,10 @@ export function WorkPlanWorkspace({
     { name: "review_follow_up", label: "Review: Tindak Lanjut", type: "textarea", wide: true },
   ];
 
+  const completedCount = data.rows.filter((r) => r.status === "completed").length;
+  const inProgressCount = data.rows.filter((r) => r.status === "in_progress").length;
+  const delayedCount = data.rows.filter((r) => r.status === "delayed").length;
+
   return (
     <HcResourceWorkspace
       title="Rencana Kerja Departemen"
@@ -132,6 +159,13 @@ export function WorkPlanWorkspace({
       rows={data.rows}
       columns={columns}
       fields={fields}
+      stats={[
+        { label: "Total Rencana", value: data.rows.length },
+        { label: "Berjalan", value: inProgressCount, tone: "blue" },
+        { label: "Selesai", value: completedCount, tone: "green" },
+        { label: "Terlambat", value: delayedCount, tone: "red" },
+      ]}
+      exportFileName="hc-rencana-kerja"
       filters={[
         { key: "month_period", label: "Periode", options: data.months },
         { key: "department_id", label: "Departemen", options: lookups.departments },
@@ -147,11 +181,18 @@ export function WorkPlanWorkspace({
 export function ActionItemWorkspace({
   data,
   canWrite,
+  canVerify,
 }: {
   data: ActionItemData;
   canWrite: boolean;
+  canVerify: boolean;
 }) {
+  const router = useRouter();
   const { lookups } = data;
+  const [verifyingRow, setVerifyingRow] = useState<GovernanceRow | null>(null);
+  const [verifyNotes, setVerifyNotes] = useState("");
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [isVerifying, startVerify] = useTransition();
 
   const columns: GovernanceColumn[] = [
     { key: "title", label: "Action Item", className: "min-w-[240px]" },
@@ -199,7 +240,7 @@ export function ActionItemWorkspace({
       label: "Status",
       type: "select",
       required: true,
-      options: toOptions(ACTION_STATUS),
+      options: EDITABLE_ACTION_STATUS_OPTIONS,
       defaultValue: "open",
     },
     { name: "progress_pct", label: "Progres (%)", type: "number", step: "1", defaultValue: 0 },
@@ -209,25 +250,174 @@ export function ActionItemWorkspace({
     { name: "expected_outcome", label: "Hasil yang Diharapkan", type: "textarea", wide: true },
     { name: "escalated_to", label: "Dieskalasi Ke", type: "text" },
     { name: "escalation_notes", label: "Catatan Eskalasi", type: "textarea", wide: true },
-    { name: "verification_notes", label: "Catatan Verifikasi", type: "textarea", wide: true },
   ];
 
+  const completedCount = data.rows.filter((r) => r.status === "completed").length;
+  const verifiedCount = data.rows.filter((r) => r.status === "verified").length;
+  const overdueCount = data.rows.filter((r) => r.overdue === "Terlambat").length;
+
+  function openVerify(row: GovernanceRow) {
+    setVerifyingRow(row);
+    setVerifyNotes(String(row.verification_notes ?? ""));
+    setVerifyError(null);
+  }
+
+  function handleVerifyDecision(decision: "verify" | "reject") {
+    if (!verifyingRow) return;
+    setVerifyError(null);
+    startVerify(async () => {
+      const res = await verifyActionItemAction(verifyingRow.id, decision, verifyNotes);
+      if (!res.success) {
+        setVerifyError(res.error);
+        return;
+      }
+      setVerifyingRow(null);
+      setVerifyNotes("");
+      router.refresh();
+    });
+  }
+
   return (
-    <HcResourceWorkspace
-      title="Action Items"
-      subtitle="Tindak lanjut lintas departemen dari review KPI dan rencana kerja, lengkap dengan eskalasi dan verifikasi."
-      entityLabel="Action Item"
-      rows={data.rows}
-      columns={columns}
-      fields={fields}
-      filters={[
-        { key: "department_id", label: "Departemen", options: lookups.departments },
-        { key: "status", label: "Status", options: toOptions(ACTION_STATUS) },
-        { key: "assignee_profile_id", label: "PIC", options: lookups.profiles },
-      ]}
-      canWrite={canWrite}
-      onSave={saveActionItemAction}
-      onDelete={deleteActionItemAction}
-    />
+    <>
+      <HcResourceWorkspace
+        title="Action Items"
+        subtitle="Tindak lanjut lintas departemen dari review KPI dan rencana kerja. Status Selesai memerlukan verifikasi HC Head agar menjadi Terverifikasi."
+        entityLabel="Action Item"
+        rows={data.rows}
+        columns={columns}
+        fields={fields}
+        stats={[
+          { label: "Total Action", value: data.rows.length },
+          {
+            label: "Menunggu Verifikasi",
+            value: completedCount,
+            tone: "amber",
+            hint: "Status Selesai",
+          },
+          { label: "Terverifikasi", value: verifiedCount, tone: "green" },
+          { label: "Terlambat", value: overdueCount, tone: "red" },
+        ]}
+        exportFileName="hc-action-items"
+        filters={[
+          { key: "department_id", label: "Departemen", options: lookups.departments },
+          { key: "status", label: "Status", options: toOptions(ACTION_STATUS) },
+          { key: "assignee_profile_id", label: "PIC", options: lookups.profiles },
+        ]}
+        canWrite={canWrite}
+        canEditRow={(row) => row.status !== "verified"}
+        canDeleteRow={(row) => row.status !== "verified"}
+        rowActions={(row) =>
+          canVerify && (row.status === "completed" || row.status === "verified") ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs text-primary hover:bg-secondary"
+              onClick={() => openVerify(row)}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {row.status === "verified" ? "Tinjau" : "Verifikasi"}
+            </Button>
+          ) : null
+        }
+        onSave={saveActionItemAction}
+        onDelete={deleteActionItemAction}
+      />
+
+      <Dialog
+        open={Boolean(verifyingRow)}
+        onOpenChange={(open) => {
+          if (!open) setVerifyingRow(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Verifikasi Action Item</DialogTitle>
+            <DialogDescription>
+              {verifyingRow ? String(verifyingRow.title) : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            {verifyingRow && (
+              <div className="rounded-md border border-border bg-secondary/40 p-3 text-xs space-y-1">
+                <p>
+                  <span className="text-muted-foreground">PIC:</span>{" "}
+                  <strong>{String(verifyingRow.assignee_name ?? "-")}</strong> ·{" "}
+                  <span className="text-muted-foreground">Departemen:</span>{" "}
+                  <strong>{String(verifyingRow.department_name ?? "-")}</strong>
+                </p>
+                {verifyingRow.expected_outcome && (
+                  <p>
+                    <span className="text-muted-foreground">Hasil diharapkan:</span>{" "}
+                    {String(verifyingRow.expected_outcome)}
+                  </p>
+                )}
+                {verifyingRow.verified_by_name && (
+                  <p>
+                    <span className="text-muted-foreground">Diverifikasi oleh:</span>{" "}
+                    <strong>{String(verifyingRow.verified_by_name)}</strong>
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="verify-notes">
+                Catatan Verifikasi (wajib jika menolak)
+              </Label>
+              <Textarea
+                id="verify-notes"
+                rows={3}
+                placeholder="Catatan hasil pengecekan atau alasan pengembalian..."
+                value={verifyNotes}
+                onChange={(e) => setVerifyNotes(e.target.value)}
+              />
+            </div>
+
+            {verifyError && (
+              <p role="alert" className="text-sm text-destructive">
+                {verifyError}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isVerifying}
+              onClick={() => setVerifyingRow(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isVerifying}
+              onClick={() => handleVerifyDecision("reject")}
+            >
+              {isVerifying ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <XCircle className="h-4 w-4" />
+              )}
+              Tolak (Kembalikan)
+            </Button>
+            {verifyingRow?.status === "completed" && (
+              <Button
+                type="button"
+                disabled={isVerifying}
+                onClick={() => handleVerifyDecision("verify")}
+              >
+                {isVerifying ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+                Verifikasi
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

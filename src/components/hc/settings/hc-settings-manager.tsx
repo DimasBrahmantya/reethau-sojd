@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CalendarRange,
   CheckCircle2,
+  Database,
   History,
   Loader2,
   Lock,
@@ -14,7 +15,22 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import {
+  deleteDocumentCategoryAction,
+  deleteKpiUnitAction,
+  saveDocumentCategoryAction,
+  saveKpiUnitAction,
+} from "@/actions/hc-config";
 import { updateKpiThresholdsAction } from "@/actions/hc-planning";
+import { HcResourceWorkspace } from "@/components/hc/governance/resource-workspace";
+import {
+  TONE_GRAY,
+  TONE_GREEN,
+  type GovernanceColumn,
+  type GovernanceField,
+  type GovernanceOption,
+  type GovernanceTone,
+} from "@/components/hc/governance/types";
 import { PageTopbar } from "@/components/layout/page-topbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,13 +48,65 @@ import {
   PLANNING_YEAR_STATUS_CLASSES,
   PLANNING_YEAR_STATUS_LABELS,
 } from "@/lib/hc/planning-rules";
+import type { HcGovernanceConfigData } from "@/lib/queries/hc-governance-config";
 import type { HcSettingsData } from "@/lib/queries/hc-planning";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTimeId } from "@/lib/utils/format";
 
 interface HcSettingsManagerProps {
   data: HcSettingsData;
+  configData: HcGovernanceConfigData;
 }
+
+const ACTIVE_STATUS_TONES: Record<string, GovernanceTone> = {
+  active: { label: "Aktif", className: TONE_GREEN },
+  inactive: { label: "Nonaktif", className: TONE_GRAY },
+};
+
+const ACTIVE_STATUS_OPTIONS: GovernanceOption[] = [
+  { value: "active", label: "Aktif" },
+  { value: "inactive", label: "Nonaktif" },
+];
+
+const KPI_UNIT_COLUMNS: GovernanceColumn[] = [
+  { key: "name", label: "Nama Satuan" },
+  { key: "symbol", label: "Simbol" },
+  { key: "description", label: "Deskripsi", className: "min-w-[200px]" },
+  { key: "status", label: "Status", kind: "badge", tones: ACTIVE_STATUS_TONES },
+];
+
+const KPI_UNIT_FIELDS: GovernanceField[] = [
+  { name: "name", label: "Nama Satuan", type: "text", required: true, placeholder: "Mis. Persen" },
+  { name: "symbol", label: "Simbol", type: "text", placeholder: "Mis. %" },
+  {
+    name: "status",
+    label: "Status",
+    type: "select",
+    required: true,
+    options: ACTIVE_STATUS_OPTIONS,
+    defaultValue: "active",
+  },
+  { name: "description", label: "Deskripsi", type: "textarea", wide: true },
+];
+
+const DOC_CATEGORY_COLUMNS: GovernanceColumn[] = [
+  { key: "name", label: "Nama Kategori" },
+  { key: "description", label: "Deskripsi", className: "min-w-[220px]" },
+  { key: "status", label: "Status", kind: "badge", tones: ACTIVE_STATUS_TONES },
+];
+
+const DOC_CATEGORY_FIELDS: GovernanceField[] = [
+  { name: "name", label: "Nama Kategori", type: "text", required: true, placeholder: "Mis. SOP" },
+  {
+    name: "status",
+    label: "Status",
+    type: "select",
+    required: true,
+    options: ACTIVE_STATUS_OPTIONS,
+    defaultValue: "active",
+  },
+  { name: "description", label: "Deskripsi", type: "textarea", wide: true },
+];
 
 const AUDIT_LABELS: Record<string, string> = {
   update_kpi_thresholds: "Ubah Threshold KPI",
@@ -46,10 +114,11 @@ const AUDIT_LABELS: Record<string, string> = {
   unlock_plan: "Buka Kunci Annual Work Plan",
 };
 
-export function HcSettingsManager({ data }: HcSettingsManagerProps) {
+export function HcSettingsManager({ data, configData }: HcSettingsManagerProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const { planningYears, activeYear, auditLogs } = data;
+  const [activeTab, setActiveTab] = useState<"thresholds" | "master">("thresholds");
 
   const [onTrackMin, setOnTrackMin] = useState(
     activeYear ? String(activeYear.on_track_min_pct) : "100"
@@ -119,11 +188,11 @@ export function HcSettingsManager({ data }: HcSettingsManagerProps) {
   return (
     <div className="flex flex-1 flex-col">
       <PageTopbar
-        title="Threshold KPI"
-        subtitle="Konfigurasi batas klasifikasi status kinerja KPI (On Track, At Risk, Critical) per tahun perencanaan"
+        title="Pengaturan HC & Master Konfigurasi"
+        subtitle="Kelola threshold KPI tahunan serta master satuan KPI dan kategori dokumen"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {planningYears.length > 0 && activeYear && (
+            {activeTab === "thresholds" && planningYears.length > 0 && activeYear && (
               <select
                 aria-label="Pilih Tahun Perencanaan"
                 value={activeYear.id}
@@ -153,6 +222,83 @@ export function HcSettingsManager({ data }: HcSettingsManagerProps) {
       />
 
       <div className="mx-auto w-full max-w-[1188px] space-y-6 px-6 py-7 xl:px-8">
+        <div
+          role="tablist"
+          aria-label="Tab Pengaturan HC"
+          className="inline-flex rounded-lg border border-border bg-card p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "thresholds"}
+            onClick={() => setActiveTab("thresholds")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors",
+              activeTab === "thresholds"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Threshold KPI
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "master"}
+            onClick={() => setActiveTab("master")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors",
+              activeTab === "master"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Database className="h-3.5 w-3.5" />
+            Master Konfigurasi
+          </button>
+        </div>
+
+        {activeTab === "master" ? (
+          <div className="space-y-8">
+            <section className="rounded-xl border border-border bg-card p-5">
+              <HcResourceWorkspace
+                embedded
+                title="Satuan KPI"
+                subtitle="Daftar satuan yang tampil sebagai pilihan di form KPI Departemen."
+                entityLabel="Satuan KPI"
+                rows={configData.kpiUnits}
+                columns={KPI_UNIT_COLUMNS}
+                fields={KPI_UNIT_FIELDS}
+                filters={[
+                  { key: "status", label: "Status", options: ACTIVE_STATUS_OPTIONS },
+                ]}
+                canWrite
+                onSave={saveKpiUnitAction}
+                onDelete={deleteKpiUnitAction}
+              />
+            </section>
+
+            <section className="rounded-xl border border-border bg-card p-5">
+              <HcResourceWorkspace
+                embedded
+                title="Kategori Dokumen"
+                subtitle="Daftar kategori yang tampil sebagai pilihan di modul Dokumen & Approval."
+                entityLabel="Kategori Dokumen"
+                rows={configData.documentCategories}
+                columns={DOC_CATEGORY_COLUMNS}
+                fields={DOC_CATEGORY_FIELDS}
+                filters={[
+                  { key: "status", label: "Status", options: ACTIVE_STATUS_OPTIONS },
+                ]}
+                canWrite
+                onSave={saveDocumentCategoryAction}
+                onDelete={deleteDocumentCategoryAction}
+              />
+            </section>
+          </div>
+        ) : (
+          <>
         {feedback && (
           <div
             className={cn(
@@ -467,6 +613,8 @@ export function HcSettingsManager({ data }: HcSettingsManagerProps) {
               )}
             </section>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

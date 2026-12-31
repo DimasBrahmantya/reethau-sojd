@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
   ArrowLeft,
   CheckCircle2,
   Download,
@@ -15,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  archiveDocumentAction,
   decideDocumentAction,
   deleteDocumentAction,
   saveDocumentAction,
@@ -112,6 +114,10 @@ export function DocumentsWorkspace({
     { name: "description", label: "Deskripsi", type: "textarea", wide: true },
   ];
 
+  const draftCount = data.rows.filter((r) => r.status === "draft").length;
+  const inReviewCount = data.rows.filter((r) => r.status === "in_review").length;
+  const approvedCount = data.rows.filter((r) => r.status === "approved").length;
+
   return (
     <HcResourceWorkspace
       title="Dokumen & Approval"
@@ -120,6 +126,13 @@ export function DocumentsWorkspace({
       rows={data.rows}
       columns={columns}
       fields={fields}
+      stats={[
+        { label: "Total Dokumen", value: data.rows.length },
+        { label: "Draft", value: draftCount },
+        { label: "Dalam Review", value: inReviewCount, tone: "amber" },
+        { label: "Disetujui", value: approvedCount, tone: "green" },
+      ]}
+      exportFileName="hc-dokumen-control"
       filters={[
         {
           key: "status",
@@ -133,6 +146,8 @@ export function DocumentsWorkspace({
         { key: "category_id", label: "Kategori", options: data.categories },
       ]}
       canWrite={canWrite}
+      canEditRow={(row) => row.status !== "archived"}
+      canDeleteRow={(row) => row.status !== "archived"}
       rowActions={(row) => (
         <Link
           href={`/hc/documents/${row.id}`}
@@ -244,8 +259,21 @@ export function DocumentDetail({
     });
   }
 
+  const isArchived = doc.status === "archived";
   const canSubmit = canWrite && (doc.status === "draft" || doc.status === "rejected");
   const canDecide = canApprove && doc.status === "in_review";
+  const canArchive = canApprove && !isArchived;
+
+  function handleArchive() {
+    if (
+      !window.confirm(
+        "Arsipkan dokumen ini? Setelah diarsipkan, dokumen dan versinya akan terkunci permanen."
+      )
+    ) {
+      return;
+    }
+    run(() => archiveDocumentAction(doc.id));
+  }
 
   return (
     <div className="flex flex-1 flex-col">
@@ -282,17 +310,29 @@ export function DocumentDetail({
           <span>
             Kedaluwarsa: <strong>{doc.expiryDate ? formatDateId(doc.expiryDate) : "-"}</strong>
           </span>
-          {canSubmit && (
-            <Button
-              size="sm"
-              className="ml-auto"
-              disabled={isPending}
-              onClick={() => run(() => submitDocumentForReviewAction(doc.id))}
-            >
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              Ajukan Review
-            </Button>
-          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {canSubmit && (
+              <Button
+                size="sm"
+                disabled={isPending}
+                onClick={() => run(() => submitDocumentForReviewAction(doc.id))}
+              >
+                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Ajukan Review
+              </Button>
+            )}
+            {canArchive && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isPending}
+                onClick={handleArchive}
+              >
+                <Archive className="h-4 w-4" />
+                Arsipkan
+              </Button>
+            )}
+          </div>
         </section>
 
         {message && (
@@ -357,7 +397,7 @@ export function DocumentDetail({
                 Unggah file ke penyimpanan privat (maks 15 MB) atau lampirkan tautan URL. Versi baru mengembalikan dokumen ke Draft.
               </p>
             </div>
-            {canWrite && (
+            {canWrite && !isArchived && (
               <Button size="sm" onClick={() => setUploadOpen(true)}>
                 <Upload className="h-4 w-4" />
                 Unggah Versi
@@ -451,7 +491,7 @@ export function DocumentDetail({
                               <ExternalLink className="h-4 w-4" />
                             </a>
                           )}
-                          {canWrite && (
+                          {canWrite && !isArchived && !v.approved_at && (
                             <Button
                               variant="ghost"
                               size="icon-sm"
